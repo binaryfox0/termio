@@ -1,0 +1,70 @@
+cmake_minimum_required(VERSION 3.16)
+
+include(ExternalProject)
+
+find_program(MESON_EXECUTABLE meson REQUIRED)
+
+set(FATMAP_SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fatmap-src")
+set(FATMAP_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fatmap-build")
+set(FATMAP_INSTALL_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fatmap-install")
+set(FATMAP_LIBRARY "${FATMAP_INSTALL_DIR}/lib/libfatmap.a")
+
+# Forward CMake toolchain to Meson.
+set(FATMAP_NATIVE_FILE "${CMAKE_CURRENT_BINARY_DIR}/fatmap-native.ini")
+
+file(WRITE "${FATMAP_NATIVE_FILE}"
+    "[binaries]\n"
+    "c = '${CMAKE_C_COMPILER}'\n"
+    "\n"
+    "[properties]\n"
+    "c_args = ['${CMAKE_C_FLAGS}']\n"
+)
+
+# Fetch and build FatMap.
+ExternalProject_Add(fatmap_external
+    GIT_REPOSITORY https://github.com/xls/fatmap.git
+    GIT_TAG v0.12.0
+    GIT_SHALLOW TRUE
+
+    SOURCE_DIR "${FATMAP_SOURCE_DIR}"
+    BINARY_DIR "${FATMAP_BUILD_DIR}"
+
+    CONFIGURE_COMMAND
+        "${MESON_EXECUTABLE}" setup
+        --native-file "${FATMAP_NATIVE_FILE}"
+        --backend=ninja
+        --prefix=${FATMAP_INSTALL_DIR}
+        --libdir=lib
+        --default-library=static
+        --buildtype=plain
+        -Dsandbox=disabled
+        -Dtests=false
+        -Dprofile=false
+        <BINARY_DIR> <SOURCE_DIR>
+
+    BUILD_COMMAND "${MESON_EXECUTABLE}" compile -C <BINARY_DIR>
+    INSTALL_COMMAND "${MESON_EXECUTABLE}" install -C <BINARY_DIR>
+
+    BUILD_BYPRODUCTS "${FATMAP_LIBRARY}"
+)
+
+# Imported FatMap target.
+file(MAKE_DIRECTORY "${FATMAP_INSTALL_DIR}/include")
+
+add_library(fatmap STATIC IMPORTED GLOBAL)
+
+set_target_properties(fatmap PROPERTIES
+    IMPORTED_LOCATION "${FATMAP_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${FATMAP_INSTALL_DIR}/include"
+    INTERFACE_COMPILE_DEFINITIONS FM_PROFILE=0
+)
+
+if(UNIX)
+    find_package(Threads REQUIRED)
+    target_link_libraries(fatmap INTERFACE Threads::Threads m)
+endif()
+
+# Cube example.
+add_executable(cube cube.c)
+add_dependencies(cube fatmap_external)
+target_link_libraries(cube PRIVATE termio fatmap)
