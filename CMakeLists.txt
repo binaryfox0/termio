@@ -4,7 +4,6 @@ project(termio LANGUAGES C)
 
 option(TERMIO_BUILD_WITH_ASAN "Build termio with AddressSanitizer" OFF)
 option(TERMIO_BUILD_EXAMPLES "Build termio's examples" OFF)
-# option(TERMIO_LOG_STDOUT "Write termio log messages to stdout" OFF)
 
 function(target_add_asan target_name)
     if(NOT TERMIO_BUILD_WITH_ASAN)
@@ -64,6 +63,8 @@ endfunction()
 
 add_library(termio STATIC 
     src/termio_alloc.c
+    src/termio_init.c
+    src/termio_event.c
     src/termio_texture.c
     src/termio_renderer.c)
 
@@ -72,6 +73,8 @@ set_target_properties(termio PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED YES
     C_EXTENSIONS NO)
+target_compile_definitions(termio PRIVATE
+    _POSIX_C_SOURCE=200809L)
 
 target_add_asan(termio)
 target_add_strict_flags(termio)

@@ -89,6 +89,7 @@ termio_error_t termio_texture_create_view(
     texture->width = width;
     texture->height = height;
     texture->stride = stride;
+    texture->read_only = true;
     *out_texture = texture;
     return TERMIO_ERR_OK;
 }

@@ -1,0 +1,9 @@
+#ifndef TERMIO_EVENT_PRIV_H
+#define TERMIO_EVENT_PRIV_H
+
+#include <stddef.h>
+#include <termio/termio_event.h>
+
+void termio__quit_handle(int signum);
+
+#endif /* TERMIO_EVENT_PRIV_H */

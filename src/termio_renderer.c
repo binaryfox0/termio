@@ -1,6 +1,9 @@
 #include <termio/termio_renderer.h>
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <stdbool.h>
+
 #include <unistd.h>
 #include <sys/ioctl.h>
 
@@ -22,22 +25,64 @@ termio_renderer_config_t termio_renderer_config_default(void)
     return config;
 }
 
+static bool termio__get_terminal_size(
+    uint32_t *out_width,
+    uint32_t *out_height)
+{
+    struct winsize ws = {0};
+    const char *width = NULL;
+    const char *height = NULL;
+    unsigned long parsed_width = 0;
+    unsigned long parsed_height = 0;
+
+    if(!out_width || !out_height)
+        return false;
+
+    width = getenv("WIDTH");
+    height = getenv("HEIGHT");
+
+    if(width && height)
+    {
+        parsed_width = strtoul(width, NULL, 10);
+        parsed_height = strtoul(height, NULL, 10);
+
+        if(parsed_width > 0 && parsed_width <= UINT32_MAX &&
+           parsed_height > 0 && parsed_height <= UINT32_MAX)
+        {
+            *out_width = (uint32_t)parsed_width;
+            *out_height = (uint32_t)parsed_height;
+            return true;
+        }
+    }
+
+    if(ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0 &&
+       ws.ws_col && ws.ws_row)
+    {
+        *out_width = ws.ws_col;
+        *out_height = ws.ws_row;
+        return true;
+    }
+
+    return false;
+}
+
 termio_error_t termio_get_fit_size(
         const termio_renderer_config_t *config,
         uint32_t *out_width,
         uint32_t *out_height)
 {
-    struct winsize ws = {0};
+    uint32_t width = 0, height = 0;
     if(!config || !out_width || !out_height)
         return TERMIO_ERR_PARAM;
 
-    if(ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == -1)
+    if(!termio__get_terminal_size(&width, &height))
         return TERMIO_ERR_TERMINAL;
 
-    *out_width = ws.ws_col / config->pixel_width;
-    *out_height = (uint32_t)(ws.ws_row / ((double)config->pixel_height / 2.0));
+    *out_width = width / config->pixel_width;
+    *out_height = (uint32_t)(height / ((double)config->pixel_height / 2.0));
     return TERMIO_ERR_OK;
 }
+
 
 termio_error_t termio_renderer_create(
         termio_renderer_t **out_renderer,
@@ -83,44 +128,50 @@ fail:
     return ret;
 }
 
-termio_error_t termio_renderer_render(
-        termio_renderer_t *renderer)
+termio_error_t termio_renderer_render(termio_renderer_t *renderer)
 {
     const void *data = NULL;
     uint32_t width = 0;
     uint32_t height = 0;
     size_t stride = 0;
     termio_pixel_format_t pixel_format = TERMIO_PIXEL_FORMAT_COUNT;
-
     const uint8_t *data_u8 = NULL;
+
     if(!renderer)
         return TERMIO_ERR_PARAM;
 
     termio_texture_get(
-            renderer->current_frame,
-            &data,
-            &width, &height,
-            &stride,
-            &pixel_format);
-  
+        renderer->current_frame,
+        &data,
+        &width, &height,
+        &stride,
+        &pixel_format
+    );
+
     data_u8 = data;
-    fputs("\x1b[H", stderr);
-    for(uint32_t y = 0; y < height / 2; y++)
+    fprintf(stderr, "\x1b[H");
+    for(uint32_t y = 0; y + 1 < height; y += 2)
     {
         for(uint32_t x = 0; x < width; x++)
         {
+            const uint8_t *top = data_u8 + y * stride + x * 4;
+            const uint8_t *bottom = data_u8 + (y + 1) * stride + x * 4;
+
             fprintf(stderr,
-                    "\x1b[38;2;%d;%d;%dm\u2580"
-                    "\x1b[48;2;%d;%d;%dm",
-                    data_u8[y * stride + (x * 4)],
-                    data_u8[y * stride + (x * 4) + 1],
-                    data_u8[y * stride + (x * 4) + 2],
-                    data_u8[(y + 1) * stride + (x * 4)],
-                    data_u8[(y + 1) * stride + (x * 4) + 1],
-                    data_u8[(y + 1) * stride + (x * 4) + 2]);
+                "\x1b[38;2;%u;%u;%u"
+                ";48;2;%u;%u;%um"
+                "\u2580",
+                top[0], top[1], top[2],
+                bottom[0], bottom[1], bottom[2]
+            );
         }
-        fputc('\n', stderr);
+
+        fprintf(stderr, "\x1b[%u;1H", (y / 2) + 1);
     }
+
+    /* reset style */
+    fputs("\x1b[0m", stderr);
+
     return TERMIO_ERR_OK;
 }
 

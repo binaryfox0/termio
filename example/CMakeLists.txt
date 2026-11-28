@@ -9,16 +9,45 @@ set(FATMAP_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fatmap-build")
 set(FATMAP_INSTALL_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/fatmap-install")
 set(FATMAP_LIBRARY "${FATMAP_INSTALL_DIR}/lib/libfatmap.a")
 
-# Forward CMake toolchain to Meson.
+# Forward CMake compiler configuration to Meson.
 set(FATMAP_NATIVE_FILE "${CMAKE_CURRENT_BINARY_DIR}/fatmap-native.ini")
 
 file(WRITE "${FATMAP_NATIVE_FILE}"
     "[binaries]\n"
     "c = '${CMAKE_C_COMPILER}'\n"
-    "\n"
-    "[properties]\n"
-    "c_args = ['${CMAKE_C_FLAGS}']\n"
 )
+
+# Forward compiler arguments and flags.
+set(FATMAP_C_ARGS "")
+
+if(CMAKE_C_COMPILER_ARG1)
+    separate_arguments(FATMAP_COMPILER_ARG1 NATIVE_COMMAND
+        "${CMAKE_C_COMPILER_ARG1}")
+    list(APPEND FATMAP_C_ARGS ${FATMAP_COMPILER_ARG1})
+endif()
+
+if(CMAKE_C_FLAGS)
+    separate_arguments(FATMAP_C_FLAGS NATIVE_COMMAND
+        "${CMAKE_C_FLAGS}")
+    list(APPEND FATMAP_C_ARGS ${FATMAP_C_FLAGS})
+endif()
+
+# Escape arguments for Meson array syntax.
+set(FATMAP_MESON_C_ARGS "")
+foreach(flag IN LISTS FATMAP_C_ARGS)
+    string(REPLACE "\\" "\\\\" flag "${flag}")
+    string(REPLACE "'" "\\'" flag "${flag}")
+    list(APPEND FATMAP_MESON_C_ARGS "'${flag}'")
+endforeach()
+
+if(FATMAP_MESON_C_ARGS)
+    list(JOIN FATMAP_MESON_C_ARGS ", " FATMAP_MESON_C_ARGS_STRING)
+
+    file(APPEND "${FATMAP_NATIVE_FILE}"
+        "\n[built-in options]\n"
+        "c_args = [${FATMAP_MESON_C_ARGS_STRING}]\n"
+    )
+endif()
 
 # Fetch and build FatMap.
 ExternalProject_Add(fatmap_external
@@ -42,10 +71,14 @@ ExternalProject_Add(fatmap_external
         -Dprofile=false
         <BINARY_DIR> <SOURCE_DIR>
 
-    BUILD_COMMAND "${MESON_EXECUTABLE}" compile -C <BINARY_DIR>
-    INSTALL_COMMAND "${MESON_EXECUTABLE}" install -C <BINARY_DIR>
+    BUILD_COMMAND
+        "${MESON_EXECUTABLE}" compile -C <BINARY_DIR>
 
-    BUILD_BYPRODUCTS "${FATMAP_LIBRARY}"
+    INSTALL_COMMAND
+        "${MESON_EXECUTABLE}" install -C <BINARY_DIR>
+
+    BUILD_BYPRODUCTS
+        "${FATMAP_LIBRARY}"
 )
 
 # Imported FatMap target.
@@ -66,6 +99,12 @@ endif()
 
 # Cube example.
 add_executable(cube cube.c)
+
 add_dependencies(cube fatmap_external)
-target_link_libraries(cube PRIVATE termio fatmap)
+
+target_link_libraries(cube PRIVATE
+    termio
+    fatmap
+)
+
 target_add_asan(cube)

@@ -1,0 +1,117 @@
+#include <termio/termio_init.h>
+
+#include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
+
+#include <signal.h>
+#include <unistd.h>
+#include <termios.h>
+
+#include "termio_init_priv.h"
+
+static termio__instance_t termio__instance = {0};
+static bool termio__initialized = false;
+static bool termio__raw_mode = false;
+static struct sigaction termio__old_sigint = {0};
+static struct sigaction termio__old_sigterm = {0};
+static struct termios termio__old_termios = {0};
+
+static bool termio__install_signals(void)
+{
+    struct sigaction action = {0};
+    action.sa_handler = termio__quit_handle;
+    sigemptyset(&action.sa_mask);
+
+    if(sigaction(SIGINT, &action, &termio__old_sigint) != 0)
+        return false;
+
+    if(sigaction(SIGTERM, &action, &termio__old_sigterm) != 0)
+    {
+        sigaction(SIGINT, &termio__old_sigint, NULL);
+        return false;
+    }
+
+    return true;
+}
+
+static void termio__restore_signals(void)
+{
+    sigaction(SIGINT, &termio__old_sigint, NULL);
+    sigaction(SIGTERM, &termio__old_sigterm, NULL);
+}
+
+static termio_error_t termio__enable_raw_mode(void)
+{
+    struct termios raw = {0};
+    if(!isatty(STDIN_FILENO))
+        return TERMIO_ERR_NO_TTY;
+
+    if(tcgetattr(STDIN_FILENO, &termio__old_termios) != 0)
+        return TERMIO_ERR_TERMINAL;
+
+    raw = termio__old_termios;
+
+    raw.c_lflag &= (tcflag_t)~(ICANON | ECHO);
+    raw.c_iflag &= (tcflag_t)~(IXON | ICRNL);
+    raw.c_cc[VMIN] = 0;
+    raw.c_cc[VTIME] = 0;
+
+    if(tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0)
+        return TERMIO_ERR_TERMINAL;
+
+    termio__raw_mode = true;
+    return TERMIO_ERR_OK;
+}
+
+static void termio__disable_raw_mode(void)
+{
+    if(!termio__raw_mode)
+        return;
+
+    tcsetattr(STDIN_FILENO, TCSANOW, &termio__old_termios);
+    termio__raw_mode = false;
+}
+
+termio_error_t termio_init(void)
+{
+    termio_error_t ret = TERMIO_ERR_OK;
+    if(termio__initialized)
+        return TERMIO_ERR_OK;
+
+    memset(&termio__instance, 0, sizeof(termio__instance));
+    if(!termio__install_signals())
+        return TERMIO_ERR_SIGNAL;
+
+    ret = termio__enable_raw_mode();
+    if(ret != TERMIO_ERR_OK)
+    {
+        termio__restore_signals();
+        return ret;
+    }
+
+    fputs(
+            "\x1b[?1049h" /* enable alternative buffer */
+            "\x1b[?25l",  /* hide cursor */
+            stderr);
+
+    termio__initialized = true;
+    return TERMIO_ERR_OK;
+}
+
+void termio_quit(void)
+{
+    if(!termio__initialized)
+        return;
+
+    fputs(
+            "\x1b[0m"     /* reset style */
+            "\x1b[?25h"   /* show cursor */
+            "\x1b[?1049l", /* disable alternative buffer */
+            stderr);
+
+    termio__disable_raw_mode();
+    termio__restore_signals();
+
+    termio__initialized = false;
+}
