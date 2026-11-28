@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <stdbool.h>
 
 #include <unistd.h>
@@ -130,25 +131,30 @@ fail:
 
 termio_error_t termio_renderer_render(termio_renderer_t *renderer)
 {
-    const void *data = NULL;
+    void *data = NULL;
     uint32_t width = 0;
     uint32_t height = 0;
     size_t stride = 0;
     termio_pixel_format_t pixel_format = TERMIO_PIXEL_FORMAT_COUNT;
-    const uint8_t *data_u8 = NULL;
+
+    uint8_t *data_u8 = NULL;
+    uint8_t current_fg[3] = {0};
+    uint8_t current_bg[3] = {0};
+    bool fg_valid = false;
+    bool bg_valid = false;
 
     if(!renderer)
         return TERMIO_ERR_PARAM;
 
     termio_texture_get(
-        renderer->current_frame,
-        &data,
-        &width, &height,
-        &stride,
-        &pixel_format
-    );
+            renderer->current_frame,
+            &data,
+            &width, &height,
+            &stride,
+            &pixel_format);
 
     data_u8 = data;
+
     fprintf(stderr, "\x1b[H");
     for(uint32_t y = 0; y + 1 < height; y += 2)
     {
@@ -156,20 +162,60 @@ termio_error_t termio_renderer_render(termio_renderer_t *renderer)
         {
             const uint8_t *top = data_u8 + y * stride + x * 4;
             const uint8_t *bottom = data_u8 + (y + 1) * stride + x * 4;
+            uint8_t top_r = 0;
+            uint8_t top_g = 0;
+            uint8_t top_b = 0;
+            uint8_t bottom_r = 0;
+            uint8_t bottom_g = 0;
+            uint8_t bottom_b = 0;
 
-            fprintf(stderr,
-                "\x1b[38;2;%u;%u;%u"
-                ";48;2;%u;%u;%um"
-                "\u2580",
-                top[0], top[1], top[2],
-                bottom[0], bottom[1], bottom[2]
-            );
+            if(pixel_format == TERMIO_PIXEL_FORMAT_BGRA32)
+            {
+                top_r = top[2];
+                top_g = top[1];
+                top_b = top[0];
+
+                bottom_r = bottom[2];
+                bottom_g = bottom[1];
+                bottom_b = bottom[0];
+            }
+
+            if(!fg_valid || memcmp(current_fg, top, 3) != 0)
+            {
+                fprintf(
+                    stderr,
+                    "\x1b[38;2;%u;%u;%um",
+                    (unsigned int)top_r,
+                    (unsigned int)top_g,
+                    (unsigned int)top_b
+                );
+
+                memcpy(current_fg, top, 3);
+                fg_valid = true;
+            }
+
+            if(!bg_valid || memcmp(current_bg, bottom, 3) != 0)
+            {
+                fprintf(
+                    stderr,
+                    "\x1b[48;2;%u;%u;%um",
+                    (unsigned int)bottom_r,
+                    (unsigned int)bottom_g,
+                    (unsigned int)bottom_b
+                );
+
+                memcpy(current_bg, bottom, 3);
+                bg_valid = true;
+            }
+
+            fputs("\u2580", stderr);
         }
 
-        fprintf(stderr, "\x1b[%u;1H", (y / 2) + 1);
+        if(y + 2 < height)
+            fprintf(stderr, "\x1b[%u;1H", (unsigned int)(y / 2 + 2));
     }
 
-    /* reset style */
+    /* Reset style. */
     fputs("\x1b[0m", stderr);
 
     return TERMIO_ERR_OK;

@@ -96,7 +96,7 @@ termio_error_t termio_texture_create_view(
 
 termio_error_t termio_texture_get(
         termio_texture_t *texture,
-        const void **out_data,
+        void **out_data,
         uint32_t *out_width,
         uint32_t *out_height,
         size_t *out_stride,
