@@ -7,6 +7,8 @@ typedef enum
     TERMIO_ERR_GENERIC,
     TERMIO_ERR_PARAM,
     TERMIO_ERR_NO_MEM,
+    TERMIO_ERR_UNHANDLED,
+    TERMIO_ERR_TERMINAL
 } termio_error_t;
 
 #endif /* TERMIO_ERROR_H */

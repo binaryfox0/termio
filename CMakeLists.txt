@@ -63,7 +63,9 @@ function(target_add_strict_flags target_name)
 endfunction()
 
 add_library(termio STATIC 
-    src/termio_texture.c)
+    src/termio_alloc.c
+    src/termio_texture.c
+    src/termio_renderer.c)
 
 target_include_directories(termio PUBLIC include)
 set_target_properties(termio PROPERTIES

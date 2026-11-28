@@ -15,11 +15,26 @@ typedef enum
 
 termio_error_t termio_texture_create(
         termio_texture_t **out_texture,
+        const uint32_t width,
+        const uint32_t height,
+        const termio_pixel_format_t pixel_format);
+
+termio_error_t termio_texture_create_view(
+        termio_texture_t **out_texture,
         const void *data,
         const uint32_t width,
         const uint32_t height,
-        const size_t bytes_per_row,
+        const size_t stride,
         const termio_pixel_format_t pixel_format);
+
+termio_error_t termio_texture_get(
+        termio_texture_t *texture,
+        const void **out_data,
+        uint32_t *out_width,
+        uint32_t *out_height,
+        size_t *out_stride,
+        termio_pixel_format_t *out_pixel_format);
+
 
 void termio_texture_destroy(
         termio_texture_t **texture);
