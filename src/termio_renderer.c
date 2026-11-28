@@ -128,16 +128,17 @@ fail:
     termio_renderer_destroy(&renderer);
     return ret;
 }
-
 termio_error_t termio_renderer_render(termio_renderer_t *renderer)
 {
     void *data = NULL;
+    void *last_data = NULL;
     uint32_t width = 0;
     uint32_t height = 0;
     size_t stride = 0;
-    termio_pixel_format_t pixel_format = TERMIO_PIXEL_FORMAT_COUNT;
+    size_t last_stride = 0;
 
     uint8_t *data_u8 = NULL;
+    uint8_t *last_data_u8 = NULL;
     uint8_t current_fg[3] = {0};
     uint8_t current_bg[3] = {0};
     bool fg_valid = false;
@@ -147,37 +148,54 @@ termio_error_t termio_renderer_render(termio_renderer_t *renderer)
         return TERMIO_ERR_PARAM;
 
     termio_texture_get(
-            renderer->current_frame,
-            &data,
-            &width, &height,
-            &stride,
-            &pixel_format);
+        renderer->current_frame,
+        &data,
+        &width, &height,
+        &stride,
+        NULL
+    );
+
+    termio_texture_get(
+        renderer->last_frame,
+        &last_data,
+        NULL, NULL,
+        &last_stride,
+        NULL
+    );
 
     data_u8 = data;
+    last_data_u8 = last_data;
 
-    fprintf(stderr, "\x1b[H");
     for(uint32_t y = 0; y + 1 < height; y += 2)
     {
+        bool dirty_run = false;
         for(uint32_t x = 0; x < width; x++)
         {
             const uint8_t *top = data_u8 + y * stride + x * 4;
             const uint8_t *bottom = data_u8 + (y + 1) * stride + x * 4;
-            uint8_t top_r = 0;
-            uint8_t top_g = 0;
-            uint8_t top_b = 0;
-            uint8_t bottom_r = 0;
-            uint8_t bottom_g = 0;
-            uint8_t bottom_b = 0;
+            uint8_t *last_top = last_data_u8 + y * last_stride + x * 4;
+            uint8_t *last_bottom = last_data_u8 + (y + 1) * last_stride + x * 4;
+            bool dirty = false;
 
-            if(pixel_format == TERMIO_PIXEL_FORMAT_BGRA32)
+            dirty = memcmp(top, last_top, 4) != 0 ||
+                    memcmp(bottom, last_bottom, 4) != 0;
+
+            if(!dirty)
             {
-                top_r = top[2];
-                top_g = top[1];
-                top_b = top[0];
+                dirty_run = false;
+                continue;
+            }
 
-                bottom_r = bottom[2];
-                bottom_g = bottom[1];
-                bottom_b = bottom[0];
+            if(!dirty_run)
+            {
+                fprintf(
+                    stderr,
+                    "\x1b[%u;%uH",
+                    (unsigned int)(y / 2 + 1),
+                    (unsigned int)(x + 1)
+                );
+
+                dirty_run = true;
             }
 
             if(!fg_valid || memcmp(current_fg, top, 3) != 0)
@@ -185,9 +203,9 @@ termio_error_t termio_renderer_render(termio_renderer_t *renderer)
                 fprintf(
                     stderr,
                     "\x1b[38;2;%u;%u;%um",
-                    (unsigned int)top_r,
-                    (unsigned int)top_g,
-                    (unsigned int)top_b
+                    (unsigned int)top[2],
+                    (unsigned int)top[1],
+                    (unsigned int)top[0]
                 );
 
                 memcpy(current_fg, top, 3);
@@ -199,9 +217,9 @@ termio_error_t termio_renderer_render(termio_renderer_t *renderer)
                 fprintf(
                     stderr,
                     "\x1b[48;2;%u;%u;%um",
-                    (unsigned int)bottom_r,
-                    (unsigned int)bottom_g,
-                    (unsigned int)bottom_b
+                    (unsigned int)bottom[2],
+                    (unsigned int)bottom[1],
+                    (unsigned int)bottom[0]
                 );
 
                 memcpy(current_bg, bottom, 3);
@@ -209,15 +227,14 @@ termio_error_t termio_renderer_render(termio_renderer_t *renderer)
             }
 
             fputs("\u2580", stderr);
-        }
 
-        if(y + 2 < height)
-            fprintf(stderr, "\x1b[%u;1H", (unsigned int)(y / 2 + 2));
+            memcpy(last_top, top, 4);
+            memcpy(last_bottom, bottom, 4);
+        }
     }
 
     /* Reset style. */
     fputs("\x1b[0m", stderr);
-
     return TERMIO_ERR_OK;
 }
 
