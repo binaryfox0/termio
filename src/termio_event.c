@@ -34,7 +34,7 @@ termio_error_t termio_event_poll(
     }
 
     ch0 = termio__read_char();
-    if(ch0 != -1)
+    if(ch0 != (char)-1)
     {
         if(ch0 == 0x1B)
         {
