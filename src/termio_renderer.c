@@ -5,84 +5,14 @@
 #include <string.h>
 #include <stdbool.h>
 
-#include <unistd.h>
-#include <sys/ioctl.h>
-
 #include <termio/termio_texture.h>
 #include "termio_alloc_priv.h"
 
 typedef struct termio_renderer
 {
-    termio_renderer_config_t config;
     termio_texture_t *current_frame;
     termio_texture_t *last_frame;
 } termio_renderer_t;
-
-termio_renderer_config_t termio_renderer_config_default(void)
-{
-    termio_renderer_config_t config = {0};
-    config.pixel_width = 1;
-    config.pixel_height = 1;
-    return config;
-}
-
-static bool termio__get_terminal_size(
-    uint32_t *out_width,
-    uint32_t *out_height)
-{
-    struct winsize ws = {0};
-    const char *width = NULL;
-    const char *height = NULL;
-    unsigned long parsed_width = 0;
-    unsigned long parsed_height = 0;
-
-    if(!out_width || !out_height)
-        return false;
-
-    width = getenv("WIDTH");
-    height = getenv("HEIGHT");
-
-    if(width && height)
-    {
-        parsed_width = strtoul(width, NULL, 10);
-        parsed_height = strtoul(height, NULL, 10);
-
-        if(parsed_width > 0 && parsed_width <= UINT32_MAX &&
-           parsed_height > 0 && parsed_height <= UINT32_MAX)
-        {
-            *out_width = (uint32_t)parsed_width;
-            *out_height = (uint32_t)parsed_height;
-            return true;
-        }
-    }
-
-    if(ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0 &&
-       ws.ws_col && ws.ws_row)
-    {
-        *out_width = ws.ws_col;
-        *out_height = ws.ws_row;
-        return true;
-    }
-
-    return false;
-}
-
-termio_error_t termio_get_fit_size(
-        const termio_renderer_config_t *config,
-        uint32_t *out_width,
-        uint32_t *out_height)
-{
-    uint32_t width = 0, height = 0;
-    if(!config || !out_width || !out_height)
-        return TERMIO_ERR_PARAM;
-
-    if(!termio__get_terminal_size(&width, &height))
-        return TERMIO_ERR_TERMINAL;
-
-    *out_width = width / config->pixel_width;
-    *out_height = (uint32_t)(height / ((double)config->pixel_height / 2.0));
-    return TERMIO_ERR_OK;
-}
 
 
 termio_error_t termio_renderer_create(
@@ -91,8 +21,7 @@ termio_error_t termio_renderer_create(
         const uint32_t width,
         const uint32_t height,
         const size_t bytes_per_row,
-        const termio_pixel_format_t pixel_format,
-        const termio_renderer_config_t *config)
+        const termio_pixel_format_t pixel_format)
 {
     termio_error_t ret = TERMIO_ERR_OK;
     termio_renderer_t *renderer = NULL;
@@ -120,7 +49,6 @@ termio_error_t termio_renderer_create(
     if(ret != TERMIO_ERR_OK)
         goto fail;
 
-    renderer->config = *config;
     *out_renderer = renderer;
     return TERMIO_ERR_OK;
 

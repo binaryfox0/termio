@@ -8,7 +8,9 @@
 #include <unistd.h>
 #include <termios.h>
 
+#include <termio/termio_config.h>
 #include "termio_init_priv.h"
+#include "termio_event_priv.h"
 
 static termio__instance_t termio__instance = {0};
 static bool termio__initialized = false;
@@ -73,13 +75,19 @@ static void termio__disable_raw_mode(void)
     termio__raw_mode = false;
 }
 
-termio_error_t termio_init(void)
+termio_error_t termio_init(
+        const termio_config_t *config)
 {
     termio_error_t ret = TERMIO_ERR_OK;
     if(termio__initialized)
         return TERMIO_ERR_OK;
 
     memset(&termio__instance, 0, sizeof(termio__instance));
+    if(config)
+        termio__instance.config = *config;
+    else
+        termio_config_init(&termio__instance.config);
+
     if(!termio__install_signals())
         return TERMIO_ERR_SIGNAL;
 
@@ -114,4 +122,9 @@ void termio_quit(void)
     termio__restore_signals();
 
     termio__initialized = false;
+}
+
+termio__instance_t *termio__get_instance(void)
+{
+    return termio__initialized ? &termio__instance : NULL;
 }

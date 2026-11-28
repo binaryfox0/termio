@@ -190,7 +190,7 @@ static void frame_limit(const struct timespec *frame_start)
 
 int main(void)
 {
-    termio_renderer_config_t config = {0};
+    termio_error_t err = TERMIO_ERR_OK;
     camera_t camera = {0};
     uint32_t width = 0;
     uint32_t height = 0;
@@ -209,10 +209,13 @@ int main(void)
     float angle_z = 0.0f;
     bool running = true;
 
-    config = termio_renderer_config_default();
-
-    if(termio_get_fit_size(&config, &width, &height) != TERMIO_ERR_OK)
+    err = termio_init(NULL);
+    if(err != TERMIO_ERR_OK)
         return 1;
+
+    err = termio_get_fit_size(&width, &height);
+    if(err != TERMIO_ERR_OK)
+        goto cleanup;
 
     swapchain = fm_swapchain_create(width, height, 2, 1);
     ctx = fm3d_create();
@@ -221,11 +224,10 @@ int main(void)
     camera.yaw = fm_radians(-90.0f);
 
     projection = fm_perspective(
-        fm_radians(60.0f),
-        (float)width / height,
-        0.1f,
-        100.0f
-    );
+            fm_radians(60.0f),
+            (float)width / height,
+            0.1f,
+            100.0f);
 
     view = camera_view(&camera);
 
@@ -237,26 +239,22 @@ int main(void)
 
     frame = fm_swapchain_present(swapchain);
 
-    termio_init();
-
-    termio_renderer_create(
-        &renderer,
-        frame->data,
-        width,
-        height,
-        frame->stride,
-        TERMIO_PIXEL_FORMAT_BGRA32,
-        &config
-    );
+    err = termio_renderer_create(
+            &renderer,
+            frame->data,
+            width,
+            height,
+            frame->stride,
+            TERMIO_PIXEL_FORMAT_BGRA32);
+    if(err != TERMIO_ERR_OK)
+        goto cleanup;
 
     clock_gettime(CLOCK_MONOTONIC, &previous_time);
-
     while(running)
     {
         termio_event_t event = {0};
 
         clock_gettime(CLOCK_MONOTONIC, &current_time);
-
         delta_time = (float)(
             (current_time.tv_sec - previous_time.tv_sec) +
             (current_time.tv_nsec - previous_time.tv_nsec) * 1e-9
@@ -318,10 +316,11 @@ int main(void)
         frame_limit(&current_time);
     }
 
+cleanup:
     termio_renderer_destroy(&renderer);
-    termio_quit();
     fm3d_destroy(ctx);
     fm_swapchain_destroy(swapchain);
+    termio_quit();
 
-    return 0;
+    return err != TERMIO_ERR_OK;
 }
