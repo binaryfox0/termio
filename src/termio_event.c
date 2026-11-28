@@ -14,7 +14,7 @@ static char termio__read_char(void)
     ssize_t bytes_read = 0;
     char ch = 0;
     bytes_read = read(STDIN_FILENO, &ch, 1);
-    return bytes_read == 1 ? ch : -1;
+    return bytes_read == 1 ? ch : (char)-1;
 }
 
 termio_error_t termio_event_poll(
