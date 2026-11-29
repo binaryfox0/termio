@@ -229,7 +229,6 @@ static void input_lab_render(
         bool mouse_enabled)
 {
     char line[128] = {0};
-    char modifiers[32] = {0};
     char buttons[64] = {0};
     uint32_t right_column = 0;
     uint32_t left_width = 0;
@@ -364,7 +363,8 @@ static void input_lab_render(
 static void input_lab_process_event(
         input_lab_t *lab,
         const termio_event_t *event,
-        bool *running)
+        bool *running,
+        bool *mouse_enabled)
 {
     char modifiers[32] = {0};
     char key[24] = {0};
@@ -403,6 +403,19 @@ static void input_lab_process_event(
                         lab->log_count = 0;
                         lab->log_next = 0;
                         input_lab_log(lab, "LOG CLEARED");
+                        break;
+
+                    case TERMIO_KEY_M:
+                        if(termio_set_mouse_enabled(!*mouse_enabled) == TERMIO_ERR_OK)
+                        {
+                            *mouse_enabled = !*mouse_enabled;
+                            input_lab_log(
+                                    lab,
+                                    "MOUSE TRACKING %s",
+                                    *mouse_enabled ? "ON" : "OFF");
+                        }
+                        else
+                            input_lab_log(lab, "MOUSE TRACKING CHANGE FAILED");
                         break;
 
                     default:
@@ -485,15 +498,24 @@ int main(void)
 {
     termio_error_t err = TERMIO_ERR_OK;
     termio_error_t poll_err = TERMIO_ERR_OK;
+    termio_config_t config = {0};
     termio_event_t event = {0};
     input_lab_t lab = {0};
     uint32_t width = 80;
     uint32_t height = 24;
     struct timespec delay = {0, INPUT_LAB_FRAME_NS};
     bool running = true;
+    bool mouse_enabled = true;
     int result = 1;
 
-    err = termio_init(TERMIO_INIT_MOUSE, NULL);
+    err = termio_config_init(&config);
+    if(err != TERMIO_ERR_OK)
+        return 1;
+
+    config.keyboard_mode = TERMIO_KEYBOARD_MODE_KITTY;
+    config.mouse_enabled = mouse_enabled;
+
+    err = termio_init(&config);
     if(err != TERMIO_ERR_OK)
         return 1;
 
@@ -522,7 +544,8 @@ int main(void)
             input_lab_process_event(
                     &lab,
                     &event,
-                    &running);
+                    &running,
+                    &mouse_enabled);
 
             if(!running)
                 break;
@@ -533,7 +556,7 @@ int main(void)
 
         /* Poll terminal dimensions to handle resize. */
         input_lab_get_size(&width, &height);
-        input_lab_render(&lab, width, height, true);
+        input_lab_render(&lab, width, height, mouse_enabled);
 
         while(nanosleep(&delay, &delay) != 0 && errno == EINTR)
         {

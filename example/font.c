@@ -1,6 +1,7 @@
 #include "font.h"
 
 #include <stdint.h>
+#include <stddef.h>
 #include <fatmap/fatmap.h>
 
 #include "font_data.h"

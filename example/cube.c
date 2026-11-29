@@ -9,6 +9,7 @@
 #include <termio/termio.h>
 #include <fatmap/fatmap.h>
 #include "font.h"
+#include "common.h"
 
 #define FRAME_INTERVAL_NS 16666667L
 
@@ -61,9 +62,14 @@ static fm_mat4 cube_model(float x, float y, float z)
     return fm_mat4_mul(rz, model);
 }
 
-static void camera_handle_key(camera_t *camera, termio_key_t key, float delta_time)
+static void camera_handle_key(
+        camera_t *camera,
+        const termio_keyboard_event_t *event,
+        float delta_time,
+        bool *running)
 {
     const float move = 3.0f * delta_time;
+    termio_key_t key = event->key;
     const float turn = fm_radians(90.0f) * delta_time;
     fm_vec3 forward = fm_v3(cosf(camera->yaw), 0.0f, sinf(camera->yaw));
     fm_vec3 right = fm_v3(-sinf(camera->yaw), 0.0f, cosf(camera->yaw));
@@ -119,6 +125,7 @@ static void camera_handle_key(camera_t *camera, termio_key_t key, float delta_ti
             break;
 
         default:
+            common_handle_key(event, running);
             break;
     }
 
@@ -168,6 +175,7 @@ static void frame_limit(const struct timespec *frame_start)
 int main(void)
 {
     termio_error_t err = TERMIO_ERR_OK;
+    termio_config_t config = {0};
     camera_t camera = {0};
     uint32_t width = 0, height = 0;
     fm_surface *frame = NULL, *depth = NULL;
@@ -182,7 +190,11 @@ int main(void)
     bool running = true;
     int result = 1;
 
-    err = termio_init(TERMIO_INIT_NONE, NULL);
+    err = termio_config_init(&config);
+    if(err != TERMIO_ERR_OK)
+        return 1;
+
+    err = termio_init(&config);
     if(err != TERMIO_ERR_OK)
         return 1;
 
@@ -237,8 +249,8 @@ int main(void)
 
         clock_gettime(CLOCK_MONOTONIC, &current_time);
         delta_time = (float)(
-            (current_time.tv_sec - previous_time.tv_sec) +
-            (current_time.tv_nsec - previous_time.tv_nsec) * 1e-9
+            (double)(current_time.tv_sec - previous_time.tv_sec) +
+            (double)(current_time.tv_nsec - previous_time.tv_nsec) * 1e-9
         );
 
         previous_time = current_time;
@@ -254,7 +266,7 @@ int main(void)
                     break;
 
                 case TERMIO_EVENT_KEY:
-                    camera_handle_key(&camera, event.key.key, delta_time);
+                    camera_handle_key(&camera, &event.key, delta_time, &running);
                     break;
 
                 default:
@@ -295,7 +307,10 @@ int main(void)
                 (double)camera.position.x,
                 (double)camera.position.y,
                 (double)camera.position.z);
-        font_render_text(ctx2d, 0, height >= FONT_HEIGHT ? (int32_t)(height - FONT_HEIGHT * 2) : 0, text);
+        font_render_text(
+                ctx2d, 0.0f,
+                height >= FONT_HEIGHT ? (float)(height - FONT_HEIGHT * 2) : 0.0f,
+                text);
 
         /* Camera orientation */
         snprintf(
@@ -303,7 +318,10 @@ int main(void)
                 "P:%.1f Y:%.1f",
                 (double)(camera.pitch * 57.2957795f),
                 (double)(camera.yaw * 57.2957795f));
-        font_render_text(ctx2d, 0, height >= FONT_HEIGHT * 2 ? (int32_t)(height -FONT_HEIGHT) : 0, text);
+        font_render_text(
+                ctx2d, 0.0f,
+                height >= FONT_HEIGHT * 2 ? (float)(height - FONT_HEIGHT) : 0.0f,
+                text);
 
         termio_renderer_render(renderer);
         frame_limit(&current_time);
