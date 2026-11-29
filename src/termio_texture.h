@@ -30,14 +30,6 @@ termio_error_t termio__texture_create_view(
         const size_t stride,
         const termio_pixel_format_t pixel_format);
 
-termio_error_t termio__texture_get(
-        termio__texture_t *texture,
-        void **out_data,
-        uint32_t *out_width,
-        uint32_t *out_height,
-        size_t *out_stride,
-        termio_pixel_format_t *out_pixel_format);
-
 termio_error_t termio__texture_resize(
         termio__texture_t *texture,
         const uint32_t width,

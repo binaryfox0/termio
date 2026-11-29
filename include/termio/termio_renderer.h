@@ -31,6 +31,16 @@ termio_error_t termio_renderer_resize(
         const uint32_t height,
         const size_t bytes_per_row);
 
+termio_error_t termio_renderer_set_position(
+        termio_renderer_t *renderer,
+        const int32_t x,
+        const int32_t y);
+
+termio_error_t termio_renderer_get_position(
+        termio_renderer_t *renderer,
+        int32_t *out_x,
+        int32_t *out_y);
+
 termio_error_t termio_renderer_render(
         termio_renderer_t *renderer);
 

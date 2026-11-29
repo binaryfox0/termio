@@ -2,38 +2,16 @@
 
 #include "termio_init_priv.h"
 #include "termio_renderer_priv.h"
+#include "termio_utils.h"
 
-static bool termio__render_mode_valid(termio_render_mode_t mode)
-{
-    switch(mode)
-    {
-        case TERMIO_RENDER_MODE_COMPACT:
-        case TERMIO_RENDER_MODE_NORMAL:
-            return true;
-        default:
-            return false;
-    }
-}
-
-static bool termio__keyboard_mode_valid(termio_keyboard_mode_t mode)
-{
-    switch(mode)
-    {
-        case TERMIO_KEYBOARD_MODE_LEGACY:
-        case TERMIO_KEYBOARD_MODE_KITTY:
-            return true;
-        default:
-            return false;
-    }
-}
 
 bool termio__config_valid(
         const termio_config_t *config)
 {
     return config &&
-            termio__render_mode_valid(config->render_mode) &&
-            termio__keyboard_mode_valid(config->keyboard_mode) &&
-            config->pixel_width > 0 && config->pixel_height > 0;
+        TERMIO__ENUM_IN_RANGE(RENDER_MODE, config->render_mode) &&
+        TERMIO__ENUM_IN_RANGE(KEYBOARD_MODE, config->keyboard_mode) &&
+        config->pixel_width > 0 && config->pixel_height > 0;
 }
 
 termio_error_t termio_config_init(
@@ -60,7 +38,6 @@ termio_error_t termio_set_config(
     termio__instance_t *instance = termio__get_instance();
     termio_config_t old_config = {0};
     termio_error_t err = TERMIO_ERR_OK;
-
     if(!config || !termio__config_valid(config))
         return TERMIO_ERR_PARAM;
     if(!instance)
@@ -68,22 +45,28 @@ termio_error_t termio_set_config(
 
     old_config = instance->config;
 
-    err = termio__set_keyboard_mode(instance, config->keyboard_mode);
+    err = termio__set_keyboard_mode(
+            instance, config->keyboard_mode);
     if(err != TERMIO_ERR_OK)
         return err;
 
-    err = termio__set_mouse_enabled(instance, config->mouse_enabled);
+    err = termio__set_mouse_enabled(
+            instance, config->mouse_enabled);
     if(err != TERMIO_ERR_OK)
     {
-        termio__set_keyboard_mode(instance, old_config.keyboard_mode);
+        termio__set_keyboard_mode(
+                instance, old_config.keyboard_mode);
         return err;
     }
 
-    err = termio__renderer_set_mode(config->render_mode);
+    err = termio__renderer_set_mode(
+            config->render_mode);
     if(err != TERMIO_ERR_OK)
     {
-        termio__set_mouse_enabled(instance, old_config.mouse_enabled);
-        termio__set_keyboard_mode(instance, old_config.keyboard_mode);
+        termio__set_mouse_enabled(
+                instance, old_config.mouse_enabled);
+        termio__set_keyboard_mode(
+                instance, old_config.keyboard_mode);
         return err;
     }
 
@@ -97,7 +80,6 @@ termio_error_t termio_get_config(
         termio_config_t *config)
 {
     termio__instance_t *instance = termio__get_instance();
-
     if(!config)
         return TERMIO_ERR_PARAM;
     if(!instance)
@@ -112,8 +94,7 @@ termio_error_t termio_set_render_mode(
 {
     termio__instance_t *instance = termio__get_instance();
     termio_error_t err = TERMIO_ERR_OK;
-
-    if(!termio__render_mode_valid(render_mode))
+    if(!TERMIO__ENUM_IN_RANGE(RENDER_MODE, render_mode))
         return TERMIO_ERR_PARAM;
     if(!instance)
         return TERMIO_ERR_UNINITIALIZED;
@@ -129,7 +110,6 @@ termio_error_t termio_get_render_mode(
         termio_render_mode_t *out_render_mode)
 {
     termio__instance_t *instance = termio__get_instance();
-
     if(!out_render_mode)
         return TERMIO_ERR_PARAM;
     if(!instance)
@@ -175,8 +155,7 @@ termio_error_t termio_set_keyboard_mode(
         const termio_keyboard_mode_t keyboard_mode)
 {
     termio__instance_t *instance = termio__get_instance();
-
-    if(!termio__keyboard_mode_valid(keyboard_mode))
+    if(!TERMIO__ENUM_IN_RANGE(KEYBOARD_MODE, keyboard_mode))
         return TERMIO_ERR_PARAM;
     if(!instance)
         return TERMIO_ERR_UNINITIALIZED;

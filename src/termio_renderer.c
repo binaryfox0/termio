@@ -5,20 +5,80 @@
 #include <string.h>
 #include <stdbool.h>
 
+#include <termio/termio_terminal.h>
 #include "termio_texture.h"
 #include "termio_alloc_priv.h"
 #include "termio_renderer_priv.h"
+#include "termio_utils.h"
 
 typedef struct termio_renderer
 {
     termio__texture_t *current_frame;
     termio__texture_t *last_frame;
+    int32_t x;
+    int32_t y;
+    uint32_t render_x;
+    uint32_t render_y;
+    uint32_t render_w;
+    uint32_t render_h;
 } termio_renderer_t;
 
 typedef termio_error_t (*termio__renderer_render_fn)(
         termio_renderer_t *renderer);
 
 static termio__renderer_render_fn termio__renderer_render = NULL;
+
+static termio_error_t termio__clip_framebuffer(
+        termio_renderer_t *renderer,
+        const int32_t x,
+        const int32_t y)
+{
+    termio_error_t err = TERMIO_ERR_OK;
+    uint32_t max_width = 0;
+    uint32_t max_height = 0;
+    int64_t left = 0;
+    int64_t top = 0;
+    int64_t right = 0;
+    int64_t bottom = 0;
+    int64_t clip_left = 0;
+    int64_t clip_top = 0;
+    int64_t clip_right = 0;
+    int64_t clip_bottom = 0;
+
+    if(!renderer || !renderer->current_frame)
+        return TERMIO_ERR_PARAM;
+
+    err = termio_get_fit_size(&max_width, &max_height);
+    if(err != TERMIO_ERR_OK)
+        return err;
+
+    left = x;
+    top = y;
+    right = left + renderer->current_frame->width;
+    bottom = top + renderer->current_frame->height;
+
+    clip_left = TERMIO__MAX(left, 0);
+    clip_top = TERMIO__MAX(top, 0);
+    clip_right = TERMIO__MIN(right, max_width);
+    clip_bottom = TERMIO__MIN(bottom, max_height);
+
+    if(clip_right <= clip_left || clip_bottom <= clip_top)
+    {
+        renderer->render_x = 0;
+        renderer->render_y = 0;
+        renderer->render_w = 0;
+        renderer->render_h = 0;
+        return TERMIO_ERR_OK;
+    }
+
+    renderer->render_x = (uint32_t)(clip_left - left);
+    renderer->render_y = (uint32_t)(clip_top - top);
+    renderer->render_w = (uint32_t)(clip_right - clip_left);
+    renderer->render_h = (uint32_t)(clip_bottom - clip_top);
+
+    return TERMIO_ERR_OK;
+}
+
 
 termio_error_t termio_renderer_create(
         termio_renderer_t **out_renderer,
@@ -31,7 +91,7 @@ termio_error_t termio_renderer_create(
     termio_error_t ret = TERMIO_ERR_OK;
     termio_renderer_t *renderer = NULL;
     if(!out_renderer || !data || width == 0 || height == 0 ||
-            pixel_format < 0 || pixel_format >= TERMIO_PIXEL_FORMAT_COUNT)
+            !TERMIO__ENUM_IN_RANGE(PIXEL_FORMAT, pixel_format))
         return TERMIO_ERR_PARAM;
 
     renderer = termio__calloc(1, sizeof(*renderer));
@@ -54,12 +114,49 @@ termio_error_t termio_renderer_create(
     if(ret != TERMIO_ERR_OK)
         goto fail;
 
+    ret = termio__clip_framebuffer(renderer, 0, 0);
+    if(ret != TERMIO_ERR_OK)
+        goto fail;
+
     *out_renderer = renderer;
     return TERMIO_ERR_OK;
 
 fail:
     termio_renderer_destroy(&renderer);
     return ret;
+}
+
+termio_error_t termio_renderer_set_position(
+        termio_renderer_t *renderer,
+        const int32_t x,
+        const int32_t y)
+{
+    termio_error_t err = TERMIO_ERR_OK;
+    if(!renderer)
+        return TERMIO_ERR_PARAM;
+
+    err = termio__clip_framebuffer(renderer, x, y);
+    if(err != TERMIO_ERR_OK)
+        return err;
+
+    renderer->x = x;
+    renderer->y = x;
+    return TERMIO_ERR_OK;
+}
+
+termio_error_t termio_renderer_get_position(
+        termio_renderer_t *renderer,
+        int32_t *out_x,
+        int32_t *out_y)
+{
+    if(!renderer || (!out_x && !out_y))
+        return TERMIO_ERR_PARAM;
+
+    if(out_x)
+        *out_x = renderer->x;
+    if(out_y)
+        *out_y = renderer->y;
+    return TERMIO_ERR_OK;
 }
 
 static termio_error_t termio__renderer_render_compact(
@@ -83,19 +180,14 @@ static termio_error_t termio__renderer_render_compact(
     if(!renderer)
         return TERMIO_ERR_PARAM;
 
-    termio__texture_get(
-            renderer->current_frame,
-            &data,
-            &width, &height,
-            &stride,
-            &pixel_format);
+    data = renderer->current_frame->data;
+    width = renderer->current_frame->width;
+    height = renderer->current_frame->height;
+    stride = renderer->current_frame->stride;
+    pixel_format = renderer->current_frame->pixel_format;
 
-    termio__texture_get(
-            renderer->last_frame,
-            &last_data,
-            NULL, NULL,
-            &last_stride,
-            NULL);
+    last_data = renderer->last_frame->data;
+    last_stride = renderer->last_frame->stride;
 
     if(pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
         return TERMIO_ERR_UNHANDLED;
@@ -181,19 +273,14 @@ static termio_error_t termio__renderer_render_normal(
     if(!renderer)
         return TERMIO_ERR_PARAM;
 
-    termio__texture_get(
-            renderer->current_frame,
-            &data,
-            &width, &height,
-            &stride,
-            &pixel_format);
-    
-    termio__texture_get(
-            renderer->last_frame,
-            &last_data,
-            NULL, NULL,
-            &last_stride,
-            NULL);
+    data = renderer->current_frame->data;
+    width = renderer->current_frame->width;
+    height = renderer->current_frame->height;
+    stride = renderer->current_frame->stride;
+    pixel_format = renderer->current_frame->pixel_format;
+
+    last_data = renderer->last_frame->data;
+    last_stride = renderer->last_frame->stride;
 
     if(pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
         return TERMIO_ERR_UNHANDLED;

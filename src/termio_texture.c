@@ -3,7 +3,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+
 #include "termio_alloc_priv.h"
+#include "termio_utils.h"
 
 static size_t termio__texture_pixel_size(
         const termio_pixel_format_t pixel_format)
@@ -52,8 +54,8 @@ termio_error_t termio__texture_create(
     size_t texture_size = 0;
     size_t stride = 0;
 
-    if(!out_texture ||
-            pixel_format < 0 || pixel_format >= TERMIO_PIXEL_FORMAT_COUNT)
+    if(!out_texture || 
+            !TERMIO__ENUM_IN_RANGE(PIXEL_FORMAT, pixel_format))
         return TERMIO_ERR_PARAM;
 
     if(!termio__texture_get_size(width, height,
@@ -64,7 +66,8 @@ termio_error_t termio__texture_create(
     if(!texture)
         return TERMIO_ERR_NO_MEM;
 
-    texture->data = termio__calloc(texture_size, sizeof(uint8_t));
+    texture->data = termio__calloc(
+            texture_size, sizeof(uint8_t));
     if(!texture->data)
     {
         termio__free(texture);
@@ -91,7 +94,7 @@ termio_error_t termio__texture_create_view(
     size_t min_stride = 0;
 
     if(!out_texture || !data ||
-            pixel_format < 0 || pixel_format >= TERMIO_PIXEL_FORMAT_COUNT ||
+            !TERMIO__ENUM_IN_RANGE(PIXEL_FORMAT, pixel_format) ||
             !termio__texture_get_size(width, height,
                 termio__texture_pixel_size(pixel_format), &min_stride, NULL) ||
             stride < min_stride || (size_t)height > SIZE_MAX / stride)
@@ -108,31 +111,6 @@ termio_error_t termio__texture_create_view(
     texture->pixel_format = pixel_format;
     texture->read_only = true;
     *out_texture = texture;
-    return TERMIO_ERR_OK;
-}
-
-termio_error_t termio__texture_get(
-        termio__texture_t *texture,
-        void **out_data,
-        uint32_t *out_width,
-        uint32_t *out_height,
-        size_t *out_stride,
-        termio_pixel_format_t *out_pixel_format)
-{
-    if(!texture)
-        return TERMIO_ERR_PARAM;
-
-    if(out_data)
-        *out_data = texture->data;
-    if(out_width)
-        *out_width = texture->width;
-    if(out_height)
-        *out_height = texture->height;
-    if(out_stride)
-        *out_stride = texture->stride;
-    if(out_pixel_format)
-        *out_pixel_format = texture->pixel_format;
-
     return TERMIO_ERR_OK;
 }
 
