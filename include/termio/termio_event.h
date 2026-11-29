@@ -63,7 +63,7 @@ typedef enum termio_key
     TERMIO_KEY_GRAVE_ACCENT = 96,
 
     /* Special keys */
-    TERMIO_KEY_ESCAPE,
+    TERMIO_KEY_ESCAPE = 256,
     TERMIO_KEY_ENTER,
     TERMIO_KEY_TAB,
     TERMIO_KEY_BACKSPACE,
@@ -126,7 +126,8 @@ typedef enum termio_event_type
     TERMIO_EVENT_QUIT,
     TERMIO_EVENT_KEY,
     TERMIO_EVENT_MOUSE_MOTION,
-    TERMIO_EVENT_MOUSE_BUTTON
+    TERMIO_EVENT_MOUSE_BUTTON,
+    TERMIO_EVENT_RESIZE
 } termio_event_type_t;
 
 typedef struct termio_keyboard_event
