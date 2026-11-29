@@ -5,14 +5,14 @@
 #include <string.h>
 #include <stdbool.h>
 
-#include <termio/termio_texture.h>
+#include "termio_texture.h"
 #include "termio_alloc_priv.h"
 #include "termio_renderer_priv.h"
 
 typedef struct termio_renderer
 {
-    termio_texture_t *current_frame;
-    termio_texture_t *last_frame;
+    termio__texture_t *current_frame;
+    termio__texture_t *last_frame;
 } termio_renderer_t;
 
 typedef termio_error_t (*termio__renderer_render_fn)(
@@ -38,7 +38,7 @@ termio_error_t termio_renderer_create(
     if(!renderer)
         return TERMIO_ERR_NO_MEM;
 
-    ret = termio_texture_create_view(
+    ret = termio__texture_create_view(
             &renderer->current_frame,
             data,
             width, height, 
@@ -47,7 +47,7 @@ termio_error_t termio_renderer_create(
     if(ret != TERMIO_ERR_OK)
         goto fail;
     
-    ret = termio_texture_create(
+    ret = termio__texture_create(
             &renderer->last_frame,
             width, height, 
             pixel_format);
@@ -83,14 +83,14 @@ static termio_error_t termio__renderer_render_compact(
     if(!renderer)
         return TERMIO_ERR_PARAM;
 
-    termio_texture_get(
+    termio__texture_get(
             renderer->current_frame,
             &data,
             &width, &height,
             &stride,
             &pixel_format);
 
-    termio_texture_get(
+    termio__texture_get(
             renderer->last_frame,
             &last_data,
             NULL, NULL,
@@ -181,14 +181,14 @@ static termio_error_t termio__renderer_render_normal(
     if(!renderer)
         return TERMIO_ERR_PARAM;
 
-    termio_texture_get(
+    termio__texture_get(
             renderer->current_frame,
             &data,
             &width, &height,
             &stride,
             &pixel_format);
     
-    termio_texture_get(
+    termio__texture_get(
             renderer->last_frame,
             &last_data,
             NULL, NULL,
@@ -260,6 +260,39 @@ termio_error_t termio__renderer_set_mode(
     return TERMIO_ERR_OK;
 }
 
+termio_error_t termio_renderer_resize(
+        termio_renderer_t *renderer,
+        const void *data,
+        const uint32_t width,
+        const uint32_t height,
+        const size_t bytes_per_row)
+{
+    termio_error_t ret = TERMIO_ERR_OK;
+
+    if(!renderer || !data || width == 0 || height == 0)
+        return TERMIO_ERR_PARAM;
+
+    ret = termio__texture_validate_view(
+            renderer->current_frame,
+            data,
+            width,
+            height,
+            bytes_per_row);
+    if(ret != TERMIO_ERR_OK)
+        return ret;
+
+    ret = termio__texture_resize(renderer->last_frame, width, height);
+    if(ret != TERMIO_ERR_OK)
+        return ret;
+
+    return termio__texture_set_view(
+            renderer->current_frame,
+            data,
+            width,
+            height,
+            bytes_per_row);
+}
+
 termio_error_t termio_renderer_render(
         termio_renderer_t *renderer)
 {
@@ -274,8 +307,8 @@ void termio_renderer_destroy(
     if(!renderer || !*renderer)
         return;
 
-    termio_texture_destroy(&(*renderer)->current_frame);
-    termio_texture_destroy(&(*renderer)->last_frame);
+    termio__texture_destroy(&(*renderer)->current_frame);
+    termio__texture_destroy(&(*renderer)->last_frame);
     termio__free(*renderer);
     *renderer = NULL;
 }

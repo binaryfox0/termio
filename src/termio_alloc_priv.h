@@ -7,6 +7,10 @@ void *termio__calloc(
         const size_t nmemb, 
         const size_t size);
 
+void *termio__realloc(
+        void *ptr,
+        const size_t size);
+
 void termio__free(
         void *ptr);
 

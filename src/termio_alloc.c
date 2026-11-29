@@ -22,6 +22,15 @@ void *termio__calloc(
     return ptr;
 }
 
+void *termio__realloc(
+        void *ptr,
+        const size_t size)
+{
+    if(size == 0)
+        return NULL;
+    return realloc(ptr, size);
+}
+
 void termio__free(
         void *ptr)
 {
