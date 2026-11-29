@@ -27,5 +27,13 @@ termio_error_t termio_get_config(
         termio_config_t *config);
 termio_error_t termio_set_render_mode(
         const termio_render_mode_t render_mode);
+termio_error_t termio_get_render_mode(
+        termio_render_mode_t *out_render_mode);
+termio_error_t termio_set_pixel_size(
+        const uint32_t width,
+        const uint32_t height);
+termio_error_t termio_get_pixel_size(
+        uint32_t *out_width,
+        uint32_t *out_height);
 
 #endif /* TERMIO_CONFIG_H */

@@ -98,7 +98,7 @@ if(UNIX)
 endif()
 
 # Cube example.
-add_executable(cube cube.c)
+add_executable(cube font.c cube.c)
 
 add_dependencies(cube fatmap_external)
 

@@ -1,9 +1,10 @@
 #include <termio/termio_config.h>
 
+#include <stddef.h>
 #include "termio_init_priv.h"
 #include "termio_renderer_priv.h"
 
-#define TERMIO__SETTER_IMPL(cond, dest, src, pre_set_code) \
+#define TERMIO__CONFIG_IMPL(cond, code) \
     { \
         termio__instance_t *instance = NULL; \
         if(!(cond)) \
@@ -11,12 +12,11 @@
         instance = termio__get_instance(); \
         if(!instance) \
             return TERMIO_ERR_UNINITIALIZED; \
-        pre_set_code \
-        instance->dest = (src); \
+        code \
         return TERMIO_ERR_OK; \
     }
 
-#define TERMIO__GETTER_IMPL(dest, src) \
+#define TERMIO__CONFIG_GET_IMPL(dest, src) \
     { \
         termio__instance_t *instance = NULL; \
         if(!(dest)) \
@@ -42,19 +42,51 @@ termio_error_t termio_config_init(
 
 termio_error_t termio_set_config(
         const termio_config_t *config)
-    TERMIO__SETTER_IMPL(config, config, *config, {})
+    TERMIO__CONFIG_IMPL(config,
+        {
+            termio_error_t err = termio__renderer_set_mode(
+                    config->render_mode);
+            if(err != TERMIO_ERR_OK)
+                return err;
+
+            instance->config = *config;
+        })
 
 termio_error_t termio_get_config(
         termio_config_t *config)
-    TERMIO__GETTER_IMPL(config, config)
+    TERMIO__CONFIG_GET_IMPL(config, config)
 
 termio_error_t termio_set_render_mode(
         const termio_render_mode_t render_mode)
-    TERMIO__SETTER_IMPL(render_mode >= 0 && 
-            render_mode < TERMIO_RENDER_MODE_COUNT, 
-            config.render_mode, render_mode, {
-        termio_error_t err = termio__renderer_set_mode(render_mode);
-        if(err != TERMIO_ERR_OK)
-            return err;
-        instance->config.pixel_width = 2;
-    })
+    TERMIO__CONFIG_IMPL(
+            render_mode >= 0 &&
+            render_mode < TERMIO_RENDER_MODE_COUNT,
+        {
+            termio_error_t err = termio__renderer_set_mode(render_mode);
+            if(err != TERMIO_ERR_OK)
+                return err;
+
+            instance->config.render_mode = render_mode;
+        })
+
+termio_error_t termio_get_render_mode(
+        termio_render_mode_t *out_render_mode)
+    TERMIO__CONFIG_GET_IMPL(out_render_mode, config.render_mode)
+
+termio_error_t termio_set_pixel_size(
+        const uint32_t width,
+        const uint32_t height)
+    TERMIO__CONFIG_IMPL(width > 0 && height > 0,
+        {
+            instance->config.pixel_width = width;
+            instance->config.pixel_height = height;
+        })
+
+termio_error_t termio_get_pixel_size(
+        uint32_t *out_width,
+        uint32_t *out_height)
+    TERMIO__CONFIG_IMPL(out_width && out_height,
+        {
+            *out_width = instance->config.pixel_width;
+            *out_height = instance->config.pixel_height;
+        })
