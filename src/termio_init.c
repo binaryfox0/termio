@@ -35,7 +35,8 @@ static termio_error_t termio__write(const char *sequence)
             {
                 do
                 {
-                    cancel_written = write(STDERR_FILENO, "\x18", 1);
+                    cancel_written = write(STDERR_FILENO, 
+                            "\x18", 1);
                 }
                 while(cancel_written < 0 && errno == EINTR);
             }
@@ -56,16 +57,22 @@ static bool termio__install_signals(termio__instance_t *instance)
     if(sigemptyset(&action.sa_mask) != 0)
         return false;
 
-    if(sigaction(SIGINT, &action, &instance->old_sigint) != 0)
+    if(sigaction(SIGINT, 
+                &action, 
+                &instance->old_sigint) != 0)
         return false;
     instance->sigint_installed = true;
 
-    if(sigaction(SIGTERM, &action, &instance->old_sigterm) != 0)
+    if(sigaction(SIGTERM, 
+                &action, 
+                &instance->old_sigterm) != 0)
         return false;
     instance->sigterm_installed = true;
 
     action.sa_handler = termio__resize_handle;
-    if(sigaction(SIGWINCH, &action, &instance->old_sigwinch) != 0)
+    if(sigaction(SIGWINCH, 
+                &action, 
+                &instance->old_sigwinch) != 0)
         return false;
     instance->sigwinch_installed = true;
 
@@ -76,24 +83,31 @@ static void termio__restore_signals(termio__instance_t *instance)
 {
     if(instance->sigwinch_installed)
     {
-        sigaction(SIGWINCH, &instance->old_sigwinch, NULL);
+        sigaction(SIGWINCH, 
+                &instance->old_sigwinch, 
+                NULL);
         instance->sigwinch_installed = false;
     }
 
     if(instance->sigterm_installed)
     {
-        sigaction(SIGTERM, &instance->old_sigterm, NULL);
+        sigaction(SIGTERM, 
+                &instance->old_sigterm, 
+                NULL);
         instance->sigterm_installed = false;
     }
 
     if(instance->sigint_installed)
     {
-        sigaction(SIGINT, &instance->old_sigint, NULL);
+        sigaction(SIGINT, 
+                &instance->old_sigint, 
+                NULL);
         instance->sigint_installed = false;
     }
 }
 
-static termio_error_t termio__enable_raw_mode(termio__instance_t *instance)
+static termio_error_t termio__enable_raw_mode(
+        termio__instance_t *instance)
 {
     struct termios raw = {0};
 
@@ -110,7 +124,8 @@ static termio_error_t termio__enable_raw_mode(termio__instance_t *instance)
     raw.c_cc[VTIME] = 0;
 
     instance->raw_mode = true;
-    if(tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0)
+    if(tcsetattr(STDIN_FILENO, 
+                TCSANOW, &raw) != 0)
         return TERMIO_ERR_TERMINAL;
     return TERMIO_ERR_OK;
 }
@@ -120,7 +135,8 @@ static void termio__disable_raw_mode(termio__instance_t *instance)
     if(!instance->raw_mode)
         return;
 
-    tcsetattr(STDIN_FILENO, TCSANOW, &instance->old_termios);
+    tcsetattr(STDIN_FILENO, TCSANOW, 
+            &instance->old_termios);
     instance->raw_mode = false;
 }
 
@@ -177,8 +193,8 @@ termio_error_t termio__set_mouse_enabled(
     {
         if(!instance->mouse_button_event)
         {
-            err = termio__write(
-                    "\x1b[?1002h" /* enable button-event mouse reporting */);
+            /* enable button-event mouse reporting */
+            err = termio__write("\x1b[?1002h");
             if(err != TERMIO_ERR_OK)
                 return err;
 
@@ -188,8 +204,8 @@ termio_error_t termio__set_mouse_enabled(
 
         if(!instance->mouse_sgr)
         {
-            err = termio__write(
-                    "\x1b[?1006h" /* enable SGR mouse mode */);
+            /* enable SGR mouse mode */
+            err = termio__write("\x1b[?1006h");
             if(err != TERMIO_ERR_OK)
             {
                 if(enabled_button_event &&
@@ -239,7 +255,8 @@ static void termio__cleanup(termio__instance_t *instance)
 {
     if(instance->mouse_button_event)
     {
-        termio__write("\x1b[?1002l" /* disable button-event mouse reporting */);
+        /* disable button-event mouse reporting */
+        termio__write("\x1b[?1002l");
         instance->mouse_button_event = false;
     }
 
@@ -264,9 +281,8 @@ static void termio__cleanup(termio__instance_t *instance)
 
     if(instance->alternate_screen)
     {
-        termio__write(
-                "\x1b[?1049l" /* disable alternate screen buffer (cursor save/restore) */
-        );
+        /* disable alternate screen buffer (cursor save/restore) */
+        termio__write("\x1b[?1049l");
         instance->alternate_screen = false;
     }
 
@@ -310,16 +326,14 @@ termio_error_t termio_init(
     if(err != TERMIO_ERR_OK)
         goto fail;
 
-    err = termio__write(
-            "\x1b[?1049h" /* enable alternate screen buffer (cursor save/restore) */
-    );
+    /* enable alternate screen buffer (cursor save/restore) */
+    err = termio__write("\x1b[?1049h");
     if(err != TERMIO_ERR_OK)
         goto fail;
     termio__instance.alternate_screen = true;
 
-    err = termio__write(
-            "\x1b[?25l" /* disable show cursor */
-    );
+    /* disable show cursor */
+    err = termio__write("\x1b[?25l" );
     if(err != TERMIO_ERR_OK)
         goto fail;
     termio__instance.cursor_hidden = true;
