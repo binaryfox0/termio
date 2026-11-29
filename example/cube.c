@@ -213,6 +213,7 @@ int main(void)
     if(err != TERMIO_ERR_OK)
         return 1;
 
+    termio_set_render_mode(TERMIO_RENDER_MODE_NORMAL);
     err = termio_get_fit_size(&width, &height);
     if(err != TERMIO_ERR_OK)
         goto cleanup;

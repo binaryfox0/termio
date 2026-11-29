@@ -11,6 +11,7 @@
 #include <termio/termio_config.h>
 #include "termio_init_priv.h"
 #include "termio_event_priv.h"
+#include "termio_renderer_priv.h"
 
 static termio__instance_t termio__instance = {0};
 static bool termio__initialized = false;
@@ -87,6 +88,11 @@ termio_error_t termio_init(
         termio__instance.config = *config;
     else
         termio_config_init(&termio__instance.config);
+
+    ret = termio__renderer_set_mode(
+                termio__instance.config.render_mode);
+    if(ret != TERMIO_ERR_OK)
+        return ret;
 
     if(!termio__install_signals())
         return TERMIO_ERR_SIGNAL;

@@ -68,9 +68,21 @@ termio_error_t termio_get_fit_size(
     config = &instance->config;
     if(!termio__get_terminal_size(&width, &height))
         return TERMIO_ERR_TERMINAL;
-    
-    *out_width = width / config->pixel_width;
-    *out_height = (uint32_t)(height / ((double)config->pixel_height / 2.0));
+   
+    switch(config->render_mode)
+    {
+        case TERMIO_RENDER_MODE_COMPACT:
+            *out_width = width / config->pixel_width;
+            *out_height = (uint32_t)(((uint64_t)height * 2U) / config->pixel_height);
+            break;
 
+        case TERMIO_RENDER_MODE_NORMAL:
+            *out_width = width / config->pixel_width;
+            *out_height = height / config->pixel_height;
+            break;
+
+        default:
+            return TERMIO_ERR_UNHANDLED;
+    }
     return TERMIO_ERR_OK;
 }
