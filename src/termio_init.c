@@ -18,11 +18,13 @@ static bool termio__initialized = false;
 static bool termio__raw_mode = false;
 static struct sigaction termio__old_sigint = {0};
 static struct sigaction termio__old_sigterm = {0};
+static struct sigaction termio__old_sigwinch = {0};
 static struct termios termio__old_termios = {0};
 
 static bool termio__install_signals(void)
 {
     struct sigaction action = {0};
+
     action.sa_handler = termio__quit_handle;
     sigemptyset(&action.sa_mask);
 
@@ -35,18 +37,28 @@ static bool termio__install_signals(void)
         return false;
     }
 
+    action.sa_handler = termio__resize_handle;
+    if(sigaction(SIGWINCH, &action, &termio__old_sigwinch) != 0)
+    {
+        sigaction(SIGTERM, &termio__old_sigterm, NULL);
+        sigaction(SIGINT, &termio__old_sigint, NULL);
+        return false;
+    }
+
     return true;
 }
 
 static void termio__restore_signals(void)
 {
-    sigaction(SIGINT, &termio__old_sigint, NULL);
+    sigaction(SIGWINCH, &termio__old_sigwinch, NULL);
     sigaction(SIGTERM, &termio__old_sigterm, NULL);
+    sigaction(SIGINT, &termio__old_sigint, NULL);
 }
 
 static termio_error_t termio__enable_raw_mode(void)
 {
     struct termios raw = {0};
+
     if(!isatty(STDIN_FILENO))
         return TERMIO_ERR_NO_TTY;
 
@@ -54,7 +66,6 @@ static termio_error_t termio__enable_raw_mode(void)
         return TERMIO_ERR_TERMINAL;
 
     raw = termio__old_termios;
-
     raw.c_lflag &= (tcflag_t)~(ICANON | ECHO);
     raw.c_iflag &= (tcflag_t)~(IXON | ICRNL);
     raw.c_cc[VMIN] = 0;
@@ -77,9 +88,11 @@ static void termio__disable_raw_mode(void)
 }
 
 termio_error_t termio_init(
+        const termio_init_flag_t flags,
         const termio_config_t *config)
 {
     termio_error_t ret = TERMIO_ERR_OK;
+
     if(termio__initialized)
         return TERMIO_ERR_OK;
 
@@ -89,8 +102,7 @@ termio_error_t termio_init(
     else
         termio_config_init(&termio__instance.config);
 
-    ret = termio__renderer_set_mode(
-                termio__instance.config.render_mode);
+    ret = termio__renderer_set_mode(termio__instance.config.render_mode);
     if(ret != TERMIO_ERR_OK)
         return ret;
 
@@ -105,10 +117,18 @@ termio_error_t termio_init(
     }
 
     fputs(
-            "\x1b[?1049h" /* enable alternative buffer */
-            "\x1b[?25l",  /* hide cursor */
+            "\x1b[?1049h" /* enable alternate screen buffer (cursor save/restore) */
+            "\x1b[?25l",   /* disable show cursor 	 */
             stderr);
-
+    if(flags & TERMIO_INIT_MOUSE != 0)
+    {
+        fputs(
+                "\x1b[?1003h" /* enable any-event mouse reporting */
+                "\x1b[?1006h", /* enable SGR mouse mode */
+                stderr);
+    }
+    
+    termio__instance.flags = flags;
     termio__initialized = true;
     return TERMIO_ERR_OK;
 }
@@ -119,10 +139,18 @@ void termio_quit(void)
         return;
 
     fputs(
-            "\x1b[0m"     /* reset style */
-            "\x1b[?25h"   /* show cursor */
-            "\x1b[?1049l", /* disable alternative buffer */
+            "\x1b[0m"      /* reset */
+            "\x1b[?25h"    /* enable show cursor */
+            "\x1b[?1049l", /* disable alternate screen buffer (cursor save/restore) */
             stderr);
+
+    if(termio__instance.flags & TERMIO_INIT_MOUSE != 0)
+    {
+        fputs(
+                "\x1b[?1003l" /* enable any-event mouse reporting */
+                "\x1b[?1006l", /* enable SGR mouse mode */
+                stderr);
+    }
 
     termio__disable_raw_mode();
     termio__restore_signals();

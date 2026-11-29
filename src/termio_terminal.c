@@ -10,7 +10,7 @@
 #include <termio/termio_config.h>
 #include "termio_init_priv.h"
 
-static bool termio__get_terminal_size(
+termio_error_t termio_get_terminal_size(
         uint32_t *out_width,
         uint32_t *out_height)
 {
@@ -21,7 +21,7 @@ static bool termio__get_terminal_size(
     unsigned long parsed_height = 0;
 
     if(!out_width || !out_height)
-        return false;
+        return TERMIO_ERR_PARAM;
 
     width = getenv("WIDTH");
     height = getenv("HEIGHT");
@@ -36,7 +36,7 @@ static bool termio__get_terminal_size(
         {
             *out_width = (uint32_t)parsed_width;
             *out_height = (uint32_t)parsed_height;
-            return true;
+            return TERMIO_ERR_OK;
         }
     }
 
@@ -45,16 +45,17 @@ static bool termio__get_terminal_size(
     {
         *out_width = ws.ws_col;
         *out_height = ws.ws_row;
-        return true;
+        return TERMIO_ERR_OK;
     }
 
-    return false;
+    return TERMIO_ERR_UNHANDLED;
 }
 
 termio_error_t termio_get_fit_size(
         uint32_t *out_width,
         uint32_t *out_height)
 {
+    termio_error_t err = TERMIO_ERR_OK;
     termio__instance_t *instance = NULL;
     termio_config_t *config = NULL;
     uint32_t width = 0, height = 0;
@@ -66,8 +67,9 @@ termio_error_t termio_get_fit_size(
         return TERMIO_ERR_UNINITIALIZED;
     
     config = &instance->config;
-    if(!termio__get_terminal_size(&width, &height))
-        return TERMIO_ERR_TERMINAL;
+    err = termio_get_terminal_size(&width, &height);
+    if(err != TERMIO_ERR_OK)
+        return err;
    
     switch(config->render_mode)
     {

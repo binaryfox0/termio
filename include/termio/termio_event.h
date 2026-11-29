@@ -1,11 +1,12 @@
 #ifndef TERMIO_EVENT_H
 #define TERMIO_EVENT_H
 
+#include <stdint.h>
 #include <termio/termio_error.h>
 
 typedef enum termio_key
 {
-    TERMIO_KEY_UNKNOWN = -1,
+    TERMIO_KEY_UNKNOWN = 0,
 
     /* Printable keys */
     TERMIO_KEY_SPACE = 32,
@@ -94,23 +95,78 @@ typedef enum termio_key
     TERMIO_KEY_COUNT
 } termio_key_t;
 
+typedef enum termio_mod
+{
+    TERMIO_MOD_NONE  = 0,
+    TERMIO_MOD_SHIFT = 1U << 0,
+    TERMIO_MOD_CTRL  = 1U << 1,
+    TERMIO_MOD_ALT   = 1U << 2,
+    TERMIO_MOD_SUPER = 1U << 3
+} termio_mod_t;
+
+typedef enum termio_mouse_button
+{
+    TERMIO_MOUSE_BUTTON_UNKNOWN = -1,
+    TERMIO_MOUSE_BUTTON_LEFT = 0,
+    TERMIO_MOUSE_BUTTON_MIDDLE,
+    TERMIO_MOUSE_BUTTON_RIGHT,
+    TERMIO_MOUSE_BUTTON_COUNT
+} termio_mouse_button_t;
+
+typedef enum termio_action
+{
+    TERMIO_ACTION_PRESS = 0,
+    TERMIO_ACTION_RELEASE
+} termio_action_t;
+
 typedef enum termio_event_type
 {
     TERMIO_EVENT_NONE = 0,
 
+    TERMIO_EVENT_QUIT,
     TERMIO_EVENT_KEY,
-    TERMIO_EVENT_QUIT
+    TERMIO_EVENT_MOUSE_MOTION,
+    TERMIO_EVENT_MOUSE_BUTTON
 } termio_event_type_t;
+
+typedef struct termio_keyboard_event
+{
+    termio_key_t key;
+    termio_mod_t modifiers;
+} termio_keyboard_event_t;
+
+typedef struct termio_mouse_motion_event
+{
+    float x;
+    float y;
+    termio_mouse_button_t button;
+    termio_mod_t modifiers;
+} termio_mouse_motion_event_t;
+
+typedef struct termio_mouse_button_event
+{
+    termio_mouse_button_t button;
+    termio_action_t action;
+    termio_mod_t modifiers;
+    float x;
+    float y;
+} termio_mouse_button_event_t;
+
+typedef struct termio_resize_event
+{
+    uint32_t columns;
+    uint32_t rows;
+} termio_resize_event_t;
 
 typedef struct termio_event
 {
     termio_event_type_t type;
     union
     {
-        struct
-        {
-            termio_key_t key;
-        } key;
+        termio_keyboard_event_t key;
+        termio_mouse_motion_event_t motion;
+        termio_mouse_button_event_t button;
+        termio_resize_event_t resize;
     };
 } termio_event_t;
 

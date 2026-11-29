@@ -182,7 +182,7 @@ int main(void)
     bool running = true;
     int result = 1;
 
-    err = termio_init(NULL);
+    err = termio_init(TERMIO_INIT_NONE, NULL);
     if(err != TERMIO_ERR_OK)
         return 1;
 

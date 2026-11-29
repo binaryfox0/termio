@@ -99,12 +99,10 @@ endif()
 
 # Cube example.
 add_executable(cube font.c cube.c)
-
 add_dependencies(cube fatmap_external)
-
-target_link_libraries(cube PRIVATE
-    termio
-    fatmap
-)
-
+target_link_libraries(cube PRIVATE termio fatmap)
 target_add_asan(cube)
+
+add_executable(input input.c)
+target_link_libraries(input PRIVATE termio)
+target_add_asan(input)
