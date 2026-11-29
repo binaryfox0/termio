@@ -168,22 +168,22 @@ termio_error_t termio__set_mouse_enabled(
         bool enabled)
 {
     termio_error_t err = TERMIO_ERR_OK;
-    bool enabled_any_event = false;
+    bool enabled_button_event = false;
 
     if(!instance)
         return TERMIO_ERR_PARAM;
 
     if(enabled)
     {
-        if(!instance->mouse_any_event)
+        if(!instance->mouse_button_event)
         {
             err = termio__write(
-                    "\x1b[?1003h" /* enable any-event mouse reporting */);
+                    "\x1b[?1002h" /* enable button-event mouse reporting */);
             if(err != TERMIO_ERR_OK)
                 return err;
 
-            instance->mouse_any_event = true;
-            enabled_any_event = true;
+            instance->mouse_button_event = true;
+            enabled_button_event = true;
         }
 
         if(!instance->mouse_sgr)
@@ -192,12 +192,12 @@ termio_error_t termio__set_mouse_enabled(
                     "\x1b[?1006h" /* enable SGR mouse mode */);
             if(err != TERMIO_ERR_OK)
             {
-                if(enabled_any_event &&
-                   termio__write("\x1b[?1003l") == TERMIO_ERR_OK)
-                    instance->mouse_any_event = false;
+                if(enabled_button_event &&
+                   termio__write("\x1b[?1002l") == TERMIO_ERR_OK)
+                    instance->mouse_button_event = false;
 
                 instance->config.mouse_enabled =
-                        instance->mouse_any_event && instance->mouse_sgr;
+                        instance->mouse_button_event && instance->mouse_sgr;
                 return err;
             }
 
@@ -206,16 +206,16 @@ termio_error_t termio__set_mouse_enabled(
     }
     else
     {
-        if(instance->mouse_any_event)
+        if(instance->mouse_button_event)
         {
-            err = termio__write("\x1b[?1003l");
+            err = termio__write("\x1b[?1002l");
             if(err != TERMIO_ERR_OK)
             {
                 instance->config.mouse_enabled =
-                        instance->mouse_any_event && instance->mouse_sgr;
+                        instance->mouse_button_event && instance->mouse_sgr;
                 return err;
             }
-            instance->mouse_any_event = false;
+            instance->mouse_button_event = false;
         }
 
         if(instance->mouse_sgr)
@@ -231,16 +231,16 @@ termio_error_t termio__set_mouse_enabled(
     }
 
     instance->config.mouse_enabled =
-            instance->mouse_any_event && instance->mouse_sgr;
+            instance->mouse_button_event && instance->mouse_sgr;
     return TERMIO_ERR_OK;
 }
 
 static void termio__cleanup(termio__instance_t *instance)
 {
-    if(instance->mouse_any_event)
+    if(instance->mouse_button_event)
     {
-        termio__write("\x1b[?1003l" /* disable any-event mouse reporting */);
-        instance->mouse_any_event = false;
+        termio__write("\x1b[?1002l" /* disable button-event mouse reporting */);
+        instance->mouse_button_event = false;
     }
 
     if(instance->mouse_sgr)

@@ -31,6 +31,7 @@ typedef struct termio__csi
 
 static volatile sig_atomic_t termio__quit_requested = 0;
 static volatile sig_atomic_t termio__resize_requested = 0;
+static unsigned int termio__mouse_buttons = 0;
 
 /* Non-blocking input. */
 static int termio__read_char(void)
@@ -218,6 +219,8 @@ static bool termio__read_mouse(termio_event_t *out_event)
     unsigned int code = 0;
     unsigned int column = 0;
     unsigned int row = 0;
+    unsigned int button_index = 0;
+    unsigned int button_mask = 0;
     termio_mouse_button_t button = TERMIO_MOUSE_BUTTON_UNKNOWN;
     termio_mod_t modifiers = TERMIO_MOD_NONE;
     char terminator = '\0';
@@ -233,7 +236,7 @@ static bool termio__read_mouse(termio_event_t *out_event)
 
     if(code & TERMIO__MOUSE_MOTION)
     {
-        if(terminator != 'M')
+        if(terminator != 'M' || button == TERMIO_MOUSE_BUTTON_UNKNOWN)
             return false;
 
         out_event->type = TERMIO_EVENT_MOUSE_MOTION;
@@ -244,13 +247,32 @@ static bool termio__read_mouse(termio_event_t *out_event)
         return true;
     }
 
-    if(button == TERMIO_MOUSE_BUTTON_UNKNOWN)
-        return false;
+    if(terminator == 'm')
+    {
+        /* SGR release reports may use button code 3 instead of the released button. */
+        if(button == TERMIO_MOUSE_BUTTON_UNKNOWN)
+        {
+            for(button_index = 0; button_index < TERMIO_MOUSE_BUTTON_COUNT; button_index++)
+            {
+                button_mask = 1U << button_index;
+                if(termio__mouse_buttons & button_mask)
+                {
+                    button = (termio_mouse_button_t)button_index;
+                    break;
+                }
+            }
+        }
 
-    if(terminator == 'M')
-        out_event->button.action = TERMIO_ACTION_PRESS;
-    else if(terminator == 'm')
+        if(button != TERMIO_MOUSE_BUTTON_UNKNOWN)
+            termio__mouse_buttons &= ~(1U << (unsigned int)button);
+
         out_event->button.action = TERMIO_ACTION_RELEASE;
+    }
+    else if(terminator == 'M' && button != TERMIO_MOUSE_BUTTON_UNKNOWN)
+    {
+        termio__mouse_buttons |= 1U << (unsigned int)button;
+        out_event->button.action = TERMIO_ACTION_PRESS;
+    }
     else
         return false;
 
@@ -623,4 +645,5 @@ void termio__event_reset(void)
 {
     termio__quit_requested = 0;
     termio__resize_requested = 0;
+    termio__mouse_buttons = 0;
 }
