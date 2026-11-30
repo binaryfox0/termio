@@ -289,8 +289,6 @@ static termio_error_t termio__renderer_render_normal(
 {
     void *data = NULL;
     void *last_data = NULL;
-    uint32_t width = 0;
-    uint32_t height = 0;
     size_t stride = 0;
     size_t last_stride = 0;
     termio_pixel_format_t pixel_format = TERMIO_PIXEL_FORMAT_COUNT;
@@ -304,8 +302,6 @@ static termio_error_t termio__renderer_render_normal(
         return TERMIO_ERR_PARAM;
 
     data = renderer->current_frame->data;
-    width = renderer->current_frame->width;
-    height = renderer->current_frame->height;
     stride = renderer->current_frame->stride;
     pixel_format = renderer->current_frame->pixel_format;
 
@@ -317,13 +313,13 @@ static termio_error_t termio__renderer_render_normal(
 
     data_u8 = data;
     last_data_u8 = last_data;
-    for(uint32_t y = 0; y < height; y++)
+    for(uint32_t y = 0; y < renderer->clip_h; y++)
     {
         bool dirty_run = false;
-        for(uint32_t x = 0; x < width; x++)
+        for(uint32_t x = 0; x < renderer->clip_w; x++)
         {
-            const uint8_t *pixel = data_u8 + y * stride + x * 4;
-            uint8_t *last_pixel = last_data_u8 + y * last_stride + x * 4;
+            const uint8_t *pixel = data_u8 + (renderer->clip_y + y) * stride + (renderer->clip_x + x) * 4;
+            uint8_t *last_pixel = last_data_u8 + (renderer->clip_y + y) * last_stride + (renderer->clip_x + x) * 4;
             if(memcmp(pixel, last_pixel, 3) == 0)
             {
                 dirty_run = false;

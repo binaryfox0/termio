@@ -89,24 +89,28 @@ add_library(fatmap STATIC IMPORTED GLOBAL)
 set_target_properties(fatmap PROPERTIES
     IMPORTED_LOCATION "${FATMAP_LIBRARY}"
     INTERFACE_INCLUDE_DIRECTORIES "${FATMAP_INSTALL_DIR}/include"
-    INTERFACE_COMPILE_DEFINITIONS FM_PROFILE=0
-)
+    INTERFACE_COMPILE_DEFINITIONS FM_PROFILE=0)
 
 if(UNIX)
     find_package(Threads REQUIRED)
     target_link_libraries(fatmap INTERFACE Threads::Threads m)
 endif()
 
+if(TERMIO_BUILD_WITH_ASAN)
+    set(APARSE_BUILD_WITH_ASAN BOOL "" FORCE TRUE)
+endif()
+add_subdirectory(deps/aparse)
+
 # Cube example.
 add_executable(cube font.c cube.c common.c)
 add_dependencies(cube fatmap_external)
-target_link_libraries(cube PRIVATE termio fatmap)
+target_link_libraries(cube PRIVATE termio fatmap aparse)
 target_add_asan(cube)
 
 add_executable(input input.c)
-target_link_libraries(input PRIVATE termio)
+target_link_libraries(input PRIVATE termio aparse)
 target_add_asan(input)
 
 add_executable(clipping clipping.c)
-target_link_libraries(clipping PRIVATE termio)
+target_link_libraries(clipping PRIVATE termio aparse)
 target_add_asan(clipping)
