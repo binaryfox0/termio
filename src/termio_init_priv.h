@@ -22,7 +22,7 @@ typedef struct termio__instance
     bool alternate_screen;
     bool cursor_hidden;
     bool keyboard_mode_pushed;
-    bool mouse_button_event;
+    bool any_mouse_event;
     bool mouse_sgr;
 } termio__instance_t;
 
