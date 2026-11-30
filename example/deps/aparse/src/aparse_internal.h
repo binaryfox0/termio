@@ -110,19 +110,6 @@
 
 typedef struct
 {
-    size_t processed_count;
-    size_t item_idx;
-} aparse__argument_state_t;
-
-typedef struct
-{
-    const aparse_argument_t *args;
-    size_t args_count;
-    aparse__argument_state_t *states;
-} aparse__scope_t;
-
-typedef struct
-{
     size_t argc;
     char *const *argv;
     size_t current_idx;
@@ -156,5 +143,18 @@ APARSE__PRINTF(3, 4) void aparse__log(
     aparse__log(source, APARSE__WARN_LABEL, __VA_ARGS__)
 #define APARSE__ERROR(source, ...) \
     aparse__log(source, APARSE__ERROR_LABEL, __VA_ARGS__)
+
+void *aparse__malloc(
+        const aparse_config_t *config, 
+        const size_t size);
+        
+void *aparse__realloc(
+        const aparse_config_t *config, 
+        void *ptr, 
+        const size_t size);
+
+void aparse__free(
+        const aparse_config_t *config, 
+        void *ptr);
 
 #endif /* APARSE_INTERNAL_H */

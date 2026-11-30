@@ -31,6 +31,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "aparse_scope.h"
+#include "aparse_array.h"
+
 /* ========================================================================= */
 /* MARK: Argument helpers                                                    */
 /* ========================================================================= */
@@ -77,71 +80,13 @@ static const aparse_argument_t *aparse__find_subcommand(
 }
 
 /* ========================================================================= */
-/* MARK: Scope management                                                    */
-/* ========================================================================= */
-
-static aparse_error_t aparse__scope_create(
-        const aparse_argument_t *args,
-        const size_t args_count,
-        const aparse_config_t *config,
-        aparse__scope_t *out_scope)
-{
-    if(!out_scope || (!args && args_count > 0) || !aparse__config_is_valid(config))
-        return APARSE_ERR_INVALID_ARGUMENT;
-
-    memset(out_scope, 0, sizeof(*out_scope));
-    out_scope->args = args;
-    out_scope->args_count = args_count;
-
-    /* An empty scope is valid (e.g. a subcommand without arguments). */
-    if(args_count == 0)
-        return APARSE_ERR_OK;
-    if(args_count > (size_t)-1 / sizeof(*out_scope->states))
-    {
-        memset(out_scope, 0, sizeof(*out_scope));
-        return APARSE_ERR_SIZE_OVERFLOW;
-    }
-
-    out_scope->states = config->alloc.malloc(
-            config->alloc.userdata, 
-            sizeof(*out_scope->states) * args_count);
-    if(!out_scope->states)
-    {
-        memset(out_scope, 0, sizeof(*out_scope));
-        return APARSE_ERR_OUT_OF_MEMORY;
-    }
-
-    memset(out_scope->states, 0, 
-            sizeof(*out_scope->states) * args_count);
-    return APARSE_ERR_OK;
-}
-
-static APARSE__INLINE aparse__argument_state_t *aparse__scope_get_state(
-        aparse__scope_t *scope,
-        const aparse_argument_t *arg)
-{
-    if(!scope || !scope->states || !arg || 
-            arg < scope->args || 
-            arg >= scope->args + scope->args_count)
-        return NULL;
-
-    return &scope->states[arg - scope->args];
-}
-
-static void aparse__scope_destroy(
-        aparse__scope_t *scope, 
-        const aparse_config_t *config)
-{
-    if(!scope)
-        return;
-    if(scope->states && config && config->alloc.free)
-        config->alloc.free(config->alloc.userdata, scope->states);
-    memset(scope, 0, sizeof(*scope));
-}
-
-/* ========================================================================= */
 /* MARK: Argument matching                                                   */
 /* ========================================================================= */
+typedef struct aparse__matched_argument_t
+{
+    size_t idx;
+    const aparse_argument_t *arg;
+} aparse__matched_argument_t;
 
 /*
  * Match `name` against `carg`. With `allow_equal`, `carg` may also be of the
@@ -173,46 +118,91 @@ static APARSE__INLINE bool aparse__match_arg_single(
            aparse__name_matches(longopt, carg, allow_equal);
 }
 
-static APARSE__INLINE const aparse_argument_t *aparse__match_arg(
+static aparse__matched_argument_t aparse__match_arg_impl(
         aparse__scope_t *scope,
+        const aparse_argument_t *args,
+        size_t args_count,
         const char *carg,
-        const aparse_config_t *config)
+        size_t *idx,
+        aparse__matched_argument_t *positional)
 {
-    const aparse_argument_t *matched = NULL;
+    aparse__matched_argument_t matched = { SIZE_MAX, NULL };
 
-    if(!scope || !carg || !config)
-        return NULL;
-    if(aparse__match_arg_single(
-                config->help.shortopt, 
-                config->help.longopt, carg, 
-                false))
-        return APARSE__ARG(APARSE__SPECIAL_ACTION_HELP);
-
-    if(aparse__match_arg_single(
-                config->version.shortopt, 
-                config->version.longopt, carg, 
-                false))
-        return APARSE__ARG(APARSE__SPECIAL_ACTION_VERSION);
-
-    for(size_t i = 0; i < scope->args_count; i++)
+    for(size_t i = 0; i < args_count; i++)
     {
-        const aparse_argument_t *arg = &scope->args[i];
+        const aparse_argument_t *arg = &args[i];
+        size_t arg_idx = 0;
+
+        if(arg->kind == APARSE_ARGUMENT_EXTENSION)
+        {
+            matched = aparse__match_arg_impl(
+                    scope, arg->children, arg->children_count,
+                    carg, idx, positional);
+
+            if(matched.idx != SIZE_MAX)
+                return matched;
+
+            continue;
+        }
+
+        arg_idx = (*idx)++;
 
         if(aparse__arg_is_positional(arg))
         {
-            /* Only the first not-yet-processed positional can take a value. */
-            if(!matched && scope->states[i].processed_count == 0)
-                matched = arg;
+            if(positional->idx == SIZE_MAX &&
+               scope->states[arg_idx].processed_count == 0)
+            {
+                positional->idx = arg_idx;
+                positional->arg = arg;
+            }
+
             continue;
         }
 
         if(aparse__match_arg_single(
                     arg->shortopt, arg->longopt, carg,
                     arg->kind == APARSE_ARGUMENT_OPTION))
-            return arg;
+        {
+            matched.idx = arg_idx;
+            matched.arg = arg;
+            return matched;
+        }
     }
 
     return matched;
+}
+
+static aparse__matched_argument_t aparse__match_arg(
+        aparse__scope_t *scope,
+        const char *carg,
+        const aparse_config_t *config)
+{
+    size_t idx = 0;
+    aparse__matched_argument_t matched = { SIZE_MAX, NULL };
+    aparse__matched_argument_t positional = { SIZE_MAX, NULL };
+
+    if(!scope || !carg || !config)
+        return matched;
+
+    if(aparse__match_arg_single(
+                config->help.shortopt, config->help.longopt, carg, false))
+    {
+        matched.arg = APARSE__ARG(APARSE__SPECIAL_ACTION_HELP);
+        return matched;
+    }
+
+    if(aparse__match_arg_single(
+                config->version.shortopt, config->version.longopt, carg, false))
+    {
+        matched.arg = APARSE__ARG(APARSE__SPECIAL_ACTION_VERSION);
+        return matched;
+    }
+
+    matched = aparse__match_arg_impl(
+            scope, scope->args, scope->args_count,
+            carg, &idx, &positional);
+
+    return matched.idx != SIZE_MAX ? matched : positional;
 }
 
 /* ========================================================================= */
@@ -503,9 +493,8 @@ static aparse_error_t aparse__process_positional(
 }
 
 /* ========================================================================= */
-/* MARK: Array storage                                                       */
+/* MARK: Option processing                                                   */
 /* ========================================================================= */
-
 static APARSE__INLINE size_t aparse__estimate_elem_size(
         const aparse_argument_t *arg)
 {
@@ -514,77 +503,15 @@ static APARSE__INLINE size_t aparse__estimate_elem_size(
             sizeof(const char *) : arg->size;
 }
 
-static aparse_error_t aparse__array_reserve(
-        aparse_array_t *array,
-        const size_t elem_size,
-        const size_t size,
-        const aparse_config_t *config)
-{
-    size_t new_capacity = 0;
-    size_t max_capacity = 0;
-    void *new_data = NULL;
-
-    if(!array || !elem_size || !config || !config->alloc.realloc)
-        return APARSE_ERR_INVALID_ARGUMENT;
-    if(size <= array->capacity)
-        return APARSE_ERR_OK;
-
-    max_capacity = (size_t)-1 / elem_size;
-    if(size > max_capacity)
-        return APARSE_ERR_SIZE_OVERFLOW;
-
-    new_capacity = array->capacity ? 
-        array->capacity : APARSE__MIN(4, max_capacity);
-    while(new_capacity < size)
-    {
-        if(new_capacity > max_capacity / 2)
-        {
-            new_capacity = max_capacity;
-            break;
-        }
-        new_capacity *= 2;
-    }
-
-    new_data = config->alloc.realloc(
-            config->alloc.userdata, 
-            array->data, 
-            new_capacity * elem_size);
-    if(!new_data)
-        return APARSE_ERR_OUT_OF_MEMORY;
-
-    array->data = new_data;
-    array->capacity = new_capacity;
-    return APARSE_ERR_OK;
-}
-
-static aparse_error_t aparse__array_append(
-        aparse_array_t *array,
-        const size_t elem_size,
-        const void *elem,
-        const aparse_config_t *config)
-{
-    aparse_error_t rc = aparse__array_reserve(
-            array, elem_size, array->size + 1, config);
-    if(rc != APARSE_ERR_OK)
-        return rc;
-
-    memcpy((uint8_t*)array->data + elem_size * array->size, elem, elem_size);
-    array->size++;
-    return APARSE_ERR_OK;
-}
-
-/* ========================================================================= */
-/* MARK: Option processing                                                   */
-/* ========================================================================= */
-
 static aparse_error_t aparse__process_option(
-        const aparse_argument_t *arg,
+        const aparse__matched_argument_t *matched_arg,
         const char *carg,
         const aparse_config_t *config,
         aparse__scope_t *scope,
         aparse__persistent_state_t *persistent,
         aparse_result_t *result)
 {
+    const aparse_argument_t *arg = NULL;
     aparse__argument_state_t *state = NULL;
     const char *equal = NULL;
     size_t nargs_mode = 0;
@@ -598,9 +525,11 @@ static aparse_error_t aparse__process_option(
     aparse_argument_t arg_copy = {0};
     aparse_error_t err = APARSE_ERR_OK;
 
-    if(!arg || !carg || !aparse__config_is_valid(config) || 
+    if(!matched_arg || !carg || !aparse__config_is_valid(config) || 
             !scope || !persistent || !result)
         return APARSE_ERR_INVALID_ARGUMENT;
+    
+    arg = matched_arg->arg;
     if(!arg->out_val)
         return APARSE_ERR_INVALID_DESTINATION;
     if(arg->action != APARSE_ACTION_STORE && arg->action != APARSE_ACTION_APPEND)
@@ -614,12 +543,12 @@ static aparse_error_t aparse__process_option(
     /* Count the values that follow, up to the next option. */
     for(size_t i = persistent->current_idx; i < persistent->argc; i++)
     {
-        const aparse_argument_t *matched_arg = NULL;
-
+        aparse__matched_argument_t matched_arg2 = {0};
         if(!persistent->argv[i])
             break;
-        matched_arg = aparse__match_arg(scope, persistent->argv[i], config);
-        if(matched_arg && !aparse__arg_is_positional(matched_arg))
+
+        matched_arg2 = aparse__match_arg(scope, persistent->argv[i], config);
+        if(matched_arg2.arg && !aparse__arg_is_positional(matched_arg2.arg))
             break;
         available++;
     }
@@ -663,7 +592,7 @@ static aparse_error_t aparse__process_option(
     }
 
     elem_size = aparse__estimate_elem_size(arg);
-    state = aparse__scope_get_state(scope, arg);
+    state = &scope->states[matched_arg->idx];
     if(!state)
         return APARSE_ERR_INVALID_ARGUMENT;
     if(arg->action == APARSE_ACTION_STORE)
@@ -754,41 +683,68 @@ static aparse_error_t aparse__append_subcommand(
 /* MARK: Parser core                                                         */
 /* ========================================================================= */
 
-static void aparse__apply_default(const aparse_argument_t *arg)
+/* Report every required positional/subcommand that was never provided. */
+static aparse_error_t aparse__check_required_impl(
+        const aparse_argument_t *args,
+        const size_t args_count,
+        const aparse__scope_t *scope,
+        const aparse_config_t *config,
+        aparse_result_t *result,
+        size_t *index,
+        bool *missing)
 {
-    if(!arg || !arg->out_val || !arg->default_val)
-        return;
-
-    /* Subcommands have no value, and array destinations hold an aparse_array_t. */
-    if(arg->kind == APARSE_ARGUMENT_SUBPARSERS || aparse__arg_is_array(arg))
-        return;
-
-    switch(arg->type)
+    for(size_t i = 0; i < args_count; i++)
     {
-        case APARSE_TYPE_STRING:
-            if(arg->size == APARSE_STRING_UNBOUNDED)
-                *(const char **)arg->out_val = 
-                    *(const char *const *)arg->default_val;
-            else
-            {
-                /* Never read past the end of a shorter default string. */
-                const char *src = (const char *)arg->default_val;
-                size_t n = 0;
+        const aparse_argument_t *arg = &args[i];
+        aparse_error_t rc = APARSE_ERR_OK;
+        size_t state_idx = 0;
+        const char *name = NULL;
 
-                while(n < arg->size - 1 && src[n])
-                    n++;
-                memcpy(arg->out_val, src, n);
-                ((char *)arg->out_val)[n] = '\0';
-            }
-            break;
+        if(arg->kind == APARSE_ARGUMENT_EXTENSION)
+        {
+            rc = aparse__check_required_impl(
+                    arg->children, arg->children_count,
+                    scope, config, result, index, missing);
 
-        default:
-            memcpy(arg->out_val, arg->default_val, arg->size);
-            break;
+            if(rc != APARSE_ERR_OK)
+                return rc;
+
+            continue;
+        }
+
+        state_idx = (*index)++;
+
+        if(arg->kind != APARSE_ARGUMENT_POSITIONAL &&
+           arg->kind != APARSE_ARGUMENT_SUBPARSERS)
+            continue;
+
+        if(scope->states[state_idx].processed_count > 0)
+            continue;
+
+        /* A positional with a default value is optional. */
+        if(arg->kind == APARSE_ARGUMENT_POSITIONAL && arg->default_val)
+            continue;
+
+        *missing = true;
+        result->user_error = APARSE_UERR_MISSING_POSITIONAL;
+
+        name = aparse__positional_name(arg);
+        rc = aparse__array_append(
+                &result->strings, sizeof(const char *),
+                &name, config);
+
+        if(rc != APARSE_ERR_OK)
+        {
+            APARSE__ERROR("aparse",
+                    "failed to add missing positional argument to result: %s",
+                    aparse_strerror(rc));
+            return rc;
+        }
     }
+
+    return APARSE_ERR_OK;
 }
 
-/* Report every required positional/subcommand that was never provided. */
 static aparse_error_t aparse__check_required(
         const aparse_argument_t *args,
         const size_t args_count,
@@ -796,52 +752,17 @@ static aparse_error_t aparse__check_required(
         const aparse_config_t *config,
         aparse_result_t *result)
 {
+    size_t index = 0;
     bool missing = false;
-    for(size_t i = 0; i < args_count; i++)
-    {
-        aparse_error_t rc = APARSE_ERR_OK;
-        const char *name = NULL;
+    aparse_error_t rc = APARSE_ERR_OK;
 
-        if(args[i].kind != APARSE_ARGUMENT_POSITIONAL && 
-                args[i].kind != APARSE_ARGUMENT_SUBPARSERS)
-            continue;
-        if(scope->states[i].processed_count > 0)
-            continue;
-        /* A positional with a default value is optional. */
-        if(args[i].kind == APARSE_ARGUMENT_POSITIONAL && args[i].default_val)
-            continue;
+    rc = aparse__check_required_impl(
+            args, args_count, scope, config, result, &index, &missing);
 
-        missing = true;
-        result->user_error = APARSE_UERR_MISSING_POSITIONAL;
-        name = aparse__positional_name(&args[i]);
-        rc = aparse__array_append(
-                &result->strings, sizeof(const char*),
-                &name, config);
-        if(rc != APARSE_ERR_OK)
-        {
-            APARSE__ERROR("aparse", 
-                    "failed to add missing positional argument to result: %s",
-                    aparse_strerror(rc));
-            return rc;
-        }
-    }
+    if(rc != APARSE_ERR_OK)
+        return rc;
 
     return missing ? APARSE_ERR_USER : APARSE_ERR_OK;
-}
-
-/* Apply defaults to untouched arguments and publish final array sizes. */
-static void aparse__finalize_scope(
-        const aparse_argument_t *args,
-        const size_t args_count,
-        const aparse__scope_t *scope)
-{
-    for(size_t i = 0; i < args_count; i++)
-    {
-        if(scope->states[i].processed_count == 0)
-            aparse__apply_default(&args[i]);
-        if(aparse__arg_is_array(&args[i]) && args[i].out_val)
-            ((aparse_array_t *)args[i].out_val)->size = scope->states[i].item_idx;
-    }
 }
 
 static aparse_error_t aparse__parse_recursive(
@@ -873,13 +794,15 @@ static aparse_error_t aparse__parse_recursive(
     while(state->current_idx < state->argc)
     {
         const char *carg = state->argv[state->current_idx++];
-        const aparse_argument_t *matched_arg = NULL;
+        aparse__matched_argument_t matched_arg = {0};
+        const aparse_argument_t *arg = NULL;
 
         if(!carg)
             continue;
-        matched_arg = aparse__match_arg(&scope, carg, config);
 
-        if(!matched_arg)
+        matched_arg = aparse__match_arg(&scope, carg, config);
+        arg = matched_arg.arg;
+        if(!arg)
         {
             if(state->depth > 1)
             {
@@ -903,11 +826,11 @@ static aparse_error_t aparse__parse_recursive(
             continue;
         }
 
-        if(aparse__arg_is_special(matched_arg))
+        if(aparse__arg_is_special(arg))
         {
             const aparse_stack_frame_t *top = &state->stack[state->depth - 1];
 
-            result->user_error = matched_arg == 
+            result->user_error = arg == 
                 APARSE__ARG(APARSE__SPECIAL_ACTION_HELP) ?
                     APARSE_UERR_HELP : APARSE_UERR_VERSION;
             result->arg = top->args;
@@ -919,31 +842,31 @@ static aparse_error_t aparse__parse_recursive(
             break;
         }
 
-        switch(matched_arg->kind)
+        switch(arg->kind)
         {
             case APARSE_ARGUMENT_POSITIONAL:
-                rc = aparse__process_positional(matched_arg, carg, result);
+                rc = aparse__process_positional(arg, carg, result);
                 if(rc == APARSE_ERR_OK)
-                    scope.states[matched_arg - args].processed_count = 1;
+                    scope.states[matched_arg.idx].processed_count = 1;
                 break;
 
             case APARSE_ARGUMENT_FLAG:
-                if(!matched_arg->out_val)
+                if(!arg->out_val)
                 {
                     rc = APARSE_ERR_INVALID_DESTINATION;
                     break;
                 }
 
-                switch(matched_arg->action)
+                switch(arg->action)
                 {
                     case APARSE_ACTION_STORE_TRUE:
-                        *(bool *)matched_arg->out_val = true;
+                        *(bool *)arg->out_val = true;
                         break;
                     case APARSE_ACTION_STORE_FALSE:
-                        *(bool *)matched_arg->out_val = false;
+                        *(bool *)arg->out_val = false;
                         break;
                     case APARSE_ACTION_COUNT:
-                        rc = aparse__increment_integer(matched_arg);
+                        rc = aparse__increment_integer(arg);
                         break;
                     default:
                         rc = APARSE_ERR_INVALID_SPEC;
@@ -952,26 +875,26 @@ static aparse_error_t aparse__parse_recursive(
 
                 /* Mark as seen so defaults don't overwrite the parsed value. */
                 if(rc == APARSE_ERR_OK)
-                    scope.states[matched_arg - args].processed_count++;
+                    scope.states[matched_arg.idx].processed_count++;
                 break;
 
             case APARSE_ARGUMENT_OPTION:
-                rc = aparse__process_option(matched_arg, carg, config, 
+                rc = aparse__process_option(&matched_arg, carg, config, 
                         &scope, state, result);
                 if(rc == APARSE_ERR_OK)
-                    scope.states[matched_arg - args].processed_count++;
+                    scope.states[matched_arg.idx].processed_count++;
                 break;
 
             case APARSE_ARGUMENT_SUBPARSERS:
             {
                 const aparse_argument_t *subcmd =
-                    aparse__find_subcommand(matched_arg, carg);
+                    aparse__find_subcommand(arg, carg);
                 aparse_subcommand_node_t *child_node = NULL;
 
                 if(!subcmd)
                 {
                     rc = aparse__value_error(
-                            result, matched_arg,
+                            result, arg,
                             carg, APARSE_UERR_UNKNOWN_COMMAND);
                     break;
                 }
@@ -988,7 +911,7 @@ static aparse_error_t aparse__parse_recursive(
                 if(rc != APARSE_ERR_OK)
                     break;
 
-                scope.states[matched_arg - args].processed_count = 1;
+                scope.states[matched_arg.idx].processed_count = 1;
                 break;
             }
 
@@ -1008,7 +931,7 @@ static aparse_error_t aparse__parse_recursive(
         rc = aparse__check_required(args, args_count, 
                 &scope, config, result);
     if(rc == APARSE_ERR_OK)
-        aparse__finalize_scope(args, args_count, &scope);
+        aparse__scope_finalize(args, args_count, &scope);
 
     state->depth--;
     aparse__scope_destroy(&scope, config);
