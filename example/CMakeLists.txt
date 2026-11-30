@@ -106,3 +106,7 @@ target_add_asan(cube)
 add_executable(input input.c)
 target_link_libraries(input PRIVATE termio)
 target_add_asan(input)
+
+add_executable(clipping clipping.c)
+target_link_libraries(clipping PRIVATE termio)
+target_add_asan(clipping)
