@@ -15,12 +15,22 @@ typedef struct termio_renderer
 {
     termio__texture_t *current_frame;
     termio__texture_t *last_frame;
+
     int32_t x;
     int32_t y;
+
+    /* Source rectangle in the framebuffer */
+    uint32_t clip_x;
+    uint32_t clip_y;
+    uint32_t clip_w;
+    uint32_t clip_h;
+
+    /* Destination position on the terminal */
     uint32_t render_x;
     uint32_t render_y;
-    uint32_t render_w;
-    uint32_t render_h;
+
+    /* force re-render entire framebuffer */
+    bool last_frame_valid;
 } termio_renderer_t;
 
 typedef termio_error_t (*termio__renderer_render_fn)(
@@ -36,10 +46,12 @@ static termio_error_t termio__clip_framebuffer(
     termio_error_t err = TERMIO_ERR_OK;
     uint32_t max_width = 0;
     uint32_t max_height = 0;
+
     int64_t left = 0;
     int64_t top = 0;
     int64_t right = 0;
     int64_t bottom = 0;
+
     int64_t clip_left = 0;
     int64_t clip_top = 0;
     int64_t clip_right = 0;
@@ -52,29 +64,41 @@ static termio_error_t termio__clip_framebuffer(
     if(err != TERMIO_ERR_OK)
         return err;
 
+    /* Framebuffer bounding box in terminal coordinates */
     left = x;
     top = y;
     right = left + renderer->current_frame->width;
     bottom = top + renderer->current_frame->height;
 
+    /* Intersection with terminal boundaries */
     clip_left = TERMIO__MAX(left, 0);
     clip_top = TERMIO__MAX(top, 0);
-    clip_right = TERMIO__MIN(right, max_width);
-    clip_bottom = TERMIO__MIN(bottom, max_height);
+    clip_right = TERMIO__MIN(right, (int64_t)max_width);
+    clip_bottom = TERMIO__MIN(bottom, (int64_t)max_height);
 
+    /* No visible intersection */
     if(clip_right <= clip_left || clip_bottom <= clip_top)
     {
+        renderer->clip_x = 0;
+        renderer->clip_y = 0;
+        renderer->clip_w = 0;
+        renderer->clip_h = 0;
+
         renderer->render_x = 0;
         renderer->render_y = 0;
-        renderer->render_w = 0;
-        renderer->render_h = 0;
+
         return TERMIO_ERR_OK;
     }
 
-    renderer->render_x = (uint32_t)(clip_left - left);
-    renderer->render_y = (uint32_t)(clip_top - top);
-    renderer->render_w = (uint32_t)(clip_right - clip_left);
-    renderer->render_h = (uint32_t)(clip_bottom - clip_top);
+    /* Source rectangle in framebuffer coordinates */
+    renderer->clip_x = (uint32_t)(clip_left - left);
+    renderer->clip_y = (uint32_t)(clip_top - top);
+    renderer->clip_w = (uint32_t)(clip_right - clip_left);
+    renderer->clip_h = (uint32_t)(clip_bottom - clip_top);
+
+    /* Destination position on terminal */
+    renderer->render_x = (uint32_t)clip_left;
+    renderer->render_y = (uint32_t)clip_top;
 
     return TERMIO_ERR_OK;
 }
@@ -141,6 +165,7 @@ termio_error_t termio_renderer_set_position(
 
     renderer->x = x;
     renderer->y = x;
+    renderer->last_frame_valid = false;
     return TERMIO_ERR_OK;
 }
 
@@ -192,6 +217,9 @@ static termio_error_t termio__renderer_render_compact(
     if(pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
         return TERMIO_ERR_UNHANDLED;
 
+    if(renderer->x % 2 != 0)
+        return TERMIO_ERR_UNHANDLED;
+
     data_u8 = data;
     last_data_u8 = last_data;
 
@@ -206,8 +234,9 @@ static termio_error_t termio__renderer_render_compact(
             uint8_t *last_bottom = last_data_u8 + (y + 1) * last_stride + x * 4;
             bool dirty = false;
 
-            dirty = memcmp(top, last_top, 4) != 0 ||
-                    memcmp(bottom, last_bottom, 4) != 0;
+            dirty = (memcmp(top, last_top, 4) != 0 ||
+                    memcmp(bottom, last_bottom, 4) != 0) || 
+                    !renderer->last_frame_valid;
 
             if(!dirty)
             {
@@ -251,6 +280,7 @@ static termio_error_t termio__renderer_render_compact(
 
     /* Reset style. */
     fputs("\x1b[0m", stderr);
+    renderer->last_frame_valid = true;
     return TERMIO_ERR_OK;
 }
 
@@ -303,8 +333,8 @@ static termio_error_t termio__renderer_render_normal(
             if(!dirty_run)
             {
                 fprintf(stderr, "\x1b[%u;%uH",
-                        (unsigned int)(y + 1),
-                        (unsigned int)(x * 2 + 1));
+                        (unsigned int)(renderer->render_y + y + 1),
+                        (unsigned int)((renderer->render_x + x) * 2 + 1));
 
                 dirty_run = true;
             }

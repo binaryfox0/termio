@@ -1,5 +1,6 @@
 #include <termio/termio_terminal.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
@@ -87,4 +88,10 @@ termio_error_t termio_get_fit_size(
             return TERMIO_ERR_UNHANDLED;
     }
     return TERMIO_ERR_OK;
+}
+
+void termio_clear_terminal(void)
+{
+    /* clear entire screen */
+    fputs("\x1b[2J", stderr); 
 }

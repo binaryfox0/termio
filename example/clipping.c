@@ -38,7 +38,6 @@ static void make_test_texture(
             uint8_t g = 24;
             uint8_t b = 24;
 
-            /* Alternating grid blocks. */
             if(((x / 8) + (y / 8)) & 1U)
             {
                 r = 48;
@@ -46,7 +45,7 @@ static void make_test_texture(
                 b = 48;
             }
 
-            /* Colored borders. */
+            /* Borders. */
             if(y < 3)
             {
                 r = 255;
@@ -72,7 +71,7 @@ static void make_test_texture(
                 b = 32;
             }
 
-            /* Distinct corner markers. */
+            /* Corner markers. */
             if(x < 8 && y < 8)
             {
                 r = 255; g = 255; b = 255;
@@ -98,7 +97,7 @@ static void make_test_texture(
                 b = 255;
             }
 
-            /* Fine grid for off-by-one testing. */
+            /* Fine grid. */
             if((x % 16U == 0U || y % 16U == 0U) &&
                x >= 8 && y >= 8 && x + 8 < width && y + 8 < height)
             {
@@ -118,11 +117,14 @@ int main(void)
     termio_config_t config = {0};
     termio_renderer_t *renderer = NULL;
     termio_event_t event = {0};
+
     uint32_t width = 0;
     uint32_t height = 0;
     uint8_t *frame = NULL;
+
     int32_t x = 0;
     int32_t y = 0;
+
     bool running = true;
     bool initialized = false;
     int result = 1;
@@ -139,6 +141,7 @@ int main(void)
     err = termio_init(&config);
     if(err != TERMIO_ERR_OK)
         goto cleanup;
+
     initialized = true;
 
     err = termio_get_fit_size(&width, &height);
@@ -161,62 +164,46 @@ int main(void)
     if(err != TERMIO_ERR_OK)
         goto cleanup;
 
-    fputs("\x1b[2J\x1b[H\x1b]0;clipping | WASD move | ESC quit\x07", stderr);
-
-    err = termio_renderer_render(renderer);
-    if(err != TERMIO_ERR_OK)
-        goto cleanup;
-
     result = 0;
 
     while(running)
     {
-        err = termio_event_poll(&event);
-        if(err != TERMIO_ERR_OK)
-            continue;
-
-        if(event.type == TERMIO_EVENT_QUIT)
-            break;
-
-        if(event.type == TERMIO_EVENT_RESIZE)
+        while(termio_event_poll(&event) == TERMIO_ERR_OK)
         {
-            err = termio_renderer_set_position(renderer, x, y);
-            if(err != TERMIO_ERR_OK)
-                goto cleanup;
+            switch(event.type)
+            {
+                case TERMIO_EVENT_QUIT:
+                    running = false;
+                    break;
 
-            err = termio_renderer_render(renderer);
-            if(err != TERMIO_ERR_OK)
-                goto cleanup;
+                case TERMIO_EVENT_KEY:
+                    switch(event.key.key)
+                    {
+                        case TERMIO_KEY_W: y--; break;
+                        case TERMIO_KEY_A: x--; break;
+                        case TERMIO_KEY_S: y++; break;
+                        case TERMIO_KEY_D: x++; break;
+                        case TERMIO_KEY_ESCAPE:
+                            running = false;
+                            break;
+                        default:
+                            break;
+                    }
+                    termio_clear_terminal();
+                    break;
 
-            continue;
+                case TERMIO_EVENT_RESIZE:
+                    termio_clear_terminal();
+                    break;
+
+                default:
+                    break;
+            }
         }
-
-        if(event.type != TERMIO_EVENT_KEY)
-            continue;
-
-        switch(event.key.key)
-        {
-            case TERMIO_KEY_W: y--; break;
-            case TERMIO_KEY_A: x--; break;
-            case TERMIO_KEY_S: y++; break;
-            case TERMIO_KEY_D: x++; break;
-            case TERMIO_KEY_ESCAPE:
-                running = false;
-                break;
-            default:
-                break;
-        }
-
-        if(!running)
-            break;
 
         err = termio_renderer_set_position(renderer, x, y);
         if(err != TERMIO_ERR_OK)
             goto cleanup;
-
-        fprintf(stderr,
-                "\x1b]0;clipping | WASD move | ESC quit | pos=(%d,%d)\x07",
-                x, y);
 
         err = termio_renderer_render(renderer);
         if(err != TERMIO_ERR_OK)
@@ -230,6 +217,5 @@ cleanup:
     if(initialized)
         termio_quit();
 
-    fputs("\x1b[0m\x1b]0;\x1b[?25h\n", stderr);
     return result;
 }

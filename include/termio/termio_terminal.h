@@ -12,4 +12,6 @@ termio_error_t termio_get_fit_size(
         uint32_t *out_width,
         uint32_t *out_height);
 
+void termio_clear_terminal(void);
+
 #endif /* TERMIO_TERMINAL_H */
