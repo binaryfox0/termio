@@ -1,6 +1,7 @@
 #ifndef EXAMPLE_COMMON_H
 #define EXAMPLE_COMMON_H
 
+#include <stdint.h>
 #include <stdbool.h>
 #include <aparse/aparse.h>
 #include <termio/termio_config.h>
@@ -14,6 +15,8 @@ typedef struct
     aparse_config_t config;
     aparse_result_t result;
     termio_render_mode_t render_mode;
+    uint32_t pixel_width;
+    uint32_t pixel_height;
 } common_args_t;
 
 bool common_handle_key(

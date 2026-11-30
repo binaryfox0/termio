@@ -72,7 +72,27 @@ bool common_args_parse(
             .size = APARSE_STRING_UNBOUNDED,
             .out_val = &render_mode,
             .default_val = APARSE_PTR(const char*, "compact"),
-            .help = "Render mode"
+            .help = "libtermio renderer mode (compact, normal)"
+        },
+        {
+            .kind = APARSE_ARGUMENT_OPTION,
+            .shortopt = "-pxw",
+            .longopt = "--pixel-width",
+            .type = APARSE_TYPE_UINT,
+            .size = sizeof(out_args->pixel_width),
+            .out_val = &out_args->pixel_width,
+            .default_val = APARSE_PTR(uint32_t, 1),
+            .help = "Logical pixel width in terminal cells"
+        },
+        {
+            .kind = APARSE_ARGUMENT_OPTION,
+            .shortopt = "-pxh",
+            .longopt = "--pixel-height",
+            .type = APARSE_TYPE_UINT,
+            .size = sizeof(out_args->pixel_height),
+            .out_val = &out_args->pixel_height,
+            .default_val = APARSE_PTR(uint32_t, 1),
+            .help = "Logical pixel height in terminal cells"
         },
         {
             .kind = APARSE_ARGUMENT_EXTENSION,
@@ -118,6 +138,7 @@ bool common_args_parse(
 void common_args_apply(const common_args_t *args)
 {
     termio_set_render_mode(args->render_mode);
+    termio_set_pixel_size(args->pixel_width, args->pixel_height);
 }
 
 void common_args_destroy(common_args_t *args)
