@@ -187,56 +187,106 @@ termio_error_t termio_renderer_get_position(
 static termio_error_t termio__renderer_render_compact(
         termio_renderer_t *renderer)
 {
-    void *data = NULL;
-    void *last_data = NULL;
-    uint32_t width = 0;
-    uint32_t height = 0;
+    const uint8_t *data = NULL;
+    uint8_t *last_data = NULL;
     size_t stride = 0;
     size_t last_stride = 0;
-    termio_pixel_format_t pixel_format = TERMIO_PIXEL_FORMAT_COUNT;
+    uint32_t width = 0;
+    uint32_t height = 0;
 
-    uint8_t *data_u8 = NULL;
-    uint8_t *last_data_u8 = NULL;
+    uint64_t render_end_y = 0;
+    uint64_t first_cell_y = 0;
+    uint64_t last_cell_y = 0;
+
+    uint32_t source_x = 0;
+    uint32_t source_top_y = 0;
+    uint32_t source_bottom_y = 0;
+
+    const uint8_t *top = NULL;
+    const uint8_t *bottom = NULL;
+    const uint8_t *foreground = NULL;
+    uint8_t *last_top = NULL;
+    uint8_t *last_bottom = NULL;
+
     uint8_t current_fg[3] = {0};
     uint8_t current_bg[3] = {0};
     bool fg_valid = false;
     bool bg_valid = false;
+    bool bg_default = false;
 
-    if(!renderer)
+    if(!renderer || !renderer->current_frame)
         return TERMIO_ERR_PARAM;
 
     data = renderer->current_frame->data;
     width = renderer->current_frame->width;
     height = renderer->current_frame->height;
     stride = renderer->current_frame->stride;
-    pixel_format = renderer->current_frame->pixel_format;
-
     last_data = renderer->last_frame->data;
     last_stride = renderer->last_frame->stride;
 
-    if(pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
+    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
         return TERMIO_ERR_UNHANDLED;
 
-    if(renderer->x % 2 != 0)
-        return TERMIO_ERR_UNHANDLED;
+    if(!data)
+        return TERMIO_ERR_PARAM;
 
-    data_u8 = data;
-    last_data_u8 = last_data;
+    if(renderer->clip_x > width || renderer->clip_y > height ||
+       renderer->clip_w > width - renderer->clip_x ||
+       renderer->clip_h > height - renderer->clip_y)
+        return TERMIO_ERR_PARAM;
 
-    for(uint32_t y = 0; y + 1 < height; y += 2)
+    if(renderer->clip_w == 0 || renderer->clip_h == 0)
+        return TERMIO_ERR_OK;
+
+    /* Calculate destination cell range. */
+    render_end_y = (uint64_t)renderer->render_y + renderer->clip_h;
+    first_cell_y = renderer->render_y / 2;
+    last_cell_y = (render_end_y - 1) / 2;
+
+    /* Render each terminal cell row. */
+    for(uint64_t cell_y = first_cell_y; cell_y <= last_cell_y; cell_y++)
     {
+        uint64_t logical_top_y = cell_y * 2;
+        uint64_t logical_bottom_y = logical_top_y + 1;
+        bool top_valid = logical_top_y >= renderer->render_y &&
+                         logical_top_y < render_end_y;
+        bool bottom_valid = logical_bottom_y >= renderer->render_y &&
+                            logical_bottom_y < render_end_y;
         bool dirty_run = false;
-        for(uint32_t x = 0; x < width; x++)
-        {
-            const uint8_t *top = data_u8 + y * stride + x * 4;
-            const uint8_t *bottom = data_u8 + (y + 1) * stride + x * 4;
-            uint8_t *last_top = last_data_u8 + y * last_stride + x * 4;
-            uint8_t *last_bottom = last_data_u8 + (y + 1) * last_stride + x * 4;
-            bool dirty = false;
 
-            dirty = (memcmp(top, last_top, 4) != 0 ||
-                    memcmp(bottom, last_bottom, 4) != 0) || 
-                    !renderer->last_frame_valid;
+        /* Render each terminal column. */
+        for(uint32_t x = 0; x < renderer->clip_w; x++)
+        {
+            uint64_t terminal_x = (uint64_t)renderer->render_x + x + 1;
+            uint64_t terminal_y = cell_y + 1;
+            bool dirty = false;
+            const char *glyph = NULL;
+
+            source_x = renderer->clip_x + x;
+            top = NULL;
+            bottom = NULL;
+            last_top = NULL;
+            last_bottom = NULL;
+
+            if(top_valid)
+            {
+                source_top_y = renderer->clip_y +
+                        (uint32_t)(logical_top_y - renderer->render_y);
+                top = data + source_top_y * stride + source_x * 4;
+                last_top = last_data + source_top_y * last_stride + source_x * 4;
+            }
+
+            if(bottom_valid)
+            {
+                source_bottom_y = renderer->clip_y +
+                        (uint32_t)(logical_bottom_y - renderer->render_y);
+                bottom = data + source_bottom_y * stride + source_x * 4;
+                last_bottom = last_data + source_bottom_y * last_stride + source_x * 4;
+            }
+
+            dirty = !renderer->last_frame_valid ||
+                    (top_valid && memcmp(top, last_top, 3) != 0) ||
+                    (bottom_valid && memcmp(bottom, last_bottom, 3) != 0);
 
             if(!dirty)
             {
@@ -246,81 +296,128 @@ static termio_error_t termio__renderer_render_compact(
 
             if(!dirty_run)
             {
-                fprintf(stderr, "\x1b[%u;%uH",
-                        (unsigned int)(y / 2 + 1),
-                        (unsigned int)(x + 1));
+                fprintf(stderr, "\x1b[%llu;%lluH",
+                        (unsigned long long)terminal_y,
+                        (unsigned long long)terminal_x);
                 dirty_run = true;
             }
 
-            if(!fg_valid || memcmp(current_fg, top, 3) != 0)
+            if(top_valid)
+            {
+                foreground = top;
+                glyph = "\u2580";
+            }
+            else
+            {
+                foreground = bottom;
+                glyph = "\u2584";
+            }
+
+            if(!fg_valid || memcmp(current_fg, foreground, 3) != 0)
             {
                 fprintf(stderr, "\x1b[38;2;%u;%u;%um",
-                        (unsigned int)top[2],
-                        (unsigned int)top[1],
-                        (unsigned int)top[0]);
-                memcpy(current_fg, top, 3);
+                        (unsigned int)foreground[2],
+                        (unsigned int)foreground[1],
+                        (unsigned int)foreground[0]);
+                memcpy(current_fg, foreground, 3);
                 fg_valid = true;
             }
 
-            if(!bg_valid || memcmp(current_bg, bottom, 3) != 0)
+            if(top_valid && bottom_valid)
             {
-                fprintf(stderr, "\x1b[48;2;%u;%u;%um",
-                        (unsigned int)bottom[2],
-                        (unsigned int)bottom[1],
-                        (unsigned int)bottom[0]);
-                memcpy(current_bg, bottom, 3);
-                bg_valid = true;
+                if(!bg_valid || bg_default ||
+                   memcmp(current_bg, bottom, 3) != 0)
+                {
+                    fprintf(stderr, "\x1b[48;2;%u;%u;%um",
+                            (unsigned int)bottom[2],
+                            (unsigned int)bottom[1],
+                            (unsigned int)bottom[0]);
+                    memcpy(current_bg, bottom, 3);
+                    bg_valid = true;
+                    bg_default = false;
+                }
+            }
+            else
+            {
+                if(!bg_default)
+                    fputs("\x1b[49m", stderr);
+
+                bg_valid = false;
+                bg_default = true;
             }
 
-            fputs("\u2580", stderr);
-            memcpy(last_top, top, 4);
-            memcpy(last_bottom, bottom, 4);
+            fputs(glyph, stderr);
+
+            if(top_valid)
+                memcpy(last_top, top, 4);
+
+            if(bottom_valid)
+                memcpy(last_bottom, bottom, 4);
         }
     }
 
     /* Reset style. */
     fputs("\x1b[0m", stderr);
     renderer->last_frame_valid = true;
+
     return TERMIO_ERR_OK;
 }
 
 static termio_error_t termio__renderer_render_normal(
         termio_renderer_t *renderer)
 {
-    void *data = NULL;
-    void *last_data = NULL;
+    const uint8_t *data = NULL;
+    uint8_t *last_data = NULL;
     size_t stride = 0;
     size_t last_stride = 0;
-    termio_pixel_format_t pixel_format = TERMIO_PIXEL_FORMAT_COUNT;
+    uint32_t width = 0;
+    uint32_t height = 0;
 
-    uint8_t *data_u8 = NULL;
-    uint8_t *last_data_u8 = NULL;
     uint8_t current_bg[3] = {0};
     bool bg_valid = false;
 
-    if(!renderer)
+    if(!renderer || !renderer->current_frame)
         return TERMIO_ERR_PARAM;
 
     data = renderer->current_frame->data;
+    width = renderer->current_frame->width;
+    height = renderer->current_frame->height;
     stride = renderer->current_frame->stride;
-    pixel_format = renderer->current_frame->pixel_format;
-
     last_data = renderer->last_frame->data;
     last_stride = renderer->last_frame->stride;
 
-    if(pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
+    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
         return TERMIO_ERR_UNHANDLED;
 
-    data_u8 = data;
-    last_data_u8 = last_data;
+    if(!data)
+        return TERMIO_ERR_PARAM;
+
+    if(renderer->clip_x > width || renderer->clip_y > height ||
+       renderer->clip_w > width - renderer->clip_x ||
+       renderer->clip_h > height - renderer->clip_y)
+        return TERMIO_ERR_PARAM;
+
+    if(renderer->clip_w == 0 || renderer->clip_h == 0)
+        return TERMIO_ERR_OK;
+
+    /* Render each logical row. */
     for(uint32_t y = 0; y < renderer->clip_h; y++)
     {
+        uint32_t source_y = renderer->clip_y + y;
+        uint64_t terminal_y = (uint64_t)renderer->render_y + y + 1;
         bool dirty_run = false;
+
+        /* Render each logical column. */
         for(uint32_t x = 0; x < renderer->clip_w; x++)
         {
-            const uint8_t *pixel = data_u8 + (renderer->clip_y + y) * stride + (renderer->clip_x + x) * 4;
-            uint8_t *last_pixel = last_data_u8 + (renderer->clip_y + y) * last_stride + (renderer->clip_x + x) * 4;
-            if(memcmp(pixel, last_pixel, 3) == 0)
+            uint32_t source_x = renderer->clip_x + x;
+            uint64_t terminal_x = ((uint64_t)renderer->render_x + x) * 2 + 1;
+            const uint8_t *pixel = data + source_y * stride + source_x * 4;
+            uint8_t *last_pixel = last_data + source_y * last_stride + source_x * 4;
+            bool dirty = !renderer->last_frame_valid ||
+                         memcmp(pixel, last_pixel, 3) != 0;
+
+            if(!dirty)
             {
                 dirty_run = false;
                 continue;
@@ -328,29 +425,31 @@ static termio_error_t termio__renderer_render_normal(
 
             if(!dirty_run)
             {
-                fprintf(stderr, "\x1b[%u;%uH",
-                        (unsigned int)(renderer->render_y + y + 1),
-                        (unsigned int)((renderer->render_x + x) * 2 + 1));
-
+                fprintf(stderr, "\x1b[%llu;%lluH",
+                        (unsigned long long)terminal_y,
+                        (unsigned long long)terminal_x);
                 dirty_run = true;
             }
+
             if(!bg_valid || memcmp(current_bg, pixel, 3) != 0)
             {
                 fprintf(stderr, "\x1b[48;2;%u;%u;%um",
                         (unsigned int)pixel[2],
                         (unsigned int)pixel[1],
                         (unsigned int)pixel[0]);
-
                 memcpy(current_bg, pixel, 3);
                 bg_valid = true;
             }
 
             fputs("  ", stderr);
+            memcpy(last_pixel, pixel, 4);
         }
     }
-    
+
     /* Reset style. */
     fputs("\x1b[0m", stderr);
+    renderer->last_frame_valid = true;
+
     return TERMIO_ERR_OK;
 }
 

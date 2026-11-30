@@ -133,8 +133,8 @@ int main(void)
     if(err != TERMIO_ERR_OK)
         goto cleanup;
 
-    config.render_mode = TERMIO_RENDER_MODE_NORMAL;
-    config.pixel_width = 2;
+    config.render_mode = TERMIO_RENDER_MODE_COMPACT;
+    config.pixel_width = 1;
     config.pixel_height = 1;
     config.mouse_enabled = false;
 
