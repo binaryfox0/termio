@@ -172,8 +172,9 @@ static void frame_limit(const struct timespec *frame_start)
     while(result == EINTR);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    common_args_t args = {0};
     termio_error_t err = TERMIO_ERR_OK;
     termio_config_t config = {0};
     camera_t camera = {0};
@@ -190,13 +191,14 @@ int main(void)
     bool running = true;
     int result = 1;
 
-    err = termio_config_init(&config);
+    if(!common_args_parse(argc, argv, NULL, 0, &args))
+        return 1;
+
+    err = termio_init(NULL);
     if(err != TERMIO_ERR_OK)
         return 1;
 
-    err = termio_init(&config);
-    if(err != TERMIO_ERR_OK)
-        return 1;
+    common_args_apply(&args);
 
     err = termio_get_fit_size(&width, &height);
     if(err != TERMIO_ERR_OK || !width || !height ||
@@ -334,6 +336,7 @@ cleanup:
     fm_surface_destroy(depth);
     fm_surface_destroy(frame);
     termio_quit();
+    common_args_destroy(&args);
 
     return result;
 }
