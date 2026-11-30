@@ -265,7 +265,9 @@ termio_error_t termio_init(const termio_config_t *config)
     err = termio__set_mouse_enabled(&termio__instance, initial_config.mouse_enabled);
     if(err != TERMIO_ERR_OK)
         goto fail;
-    err = termio__renderer_set_mode(initial_config.render_mode);
+    err = termio__renderer_set_mode_instance(
+            &termio__instance,
+            initial_config.render_mode);
     if(err != TERMIO_ERR_OK)
         goto fail;
     termio__initialized = true;

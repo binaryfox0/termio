@@ -10,6 +10,7 @@
 #include "termio_alloc_priv.h"
 #include "termio_renderer_priv.h"
 #include "termio_utils.h"
+#include "termio_init_priv.h"
 
 typedef struct termio_renderer
 {
@@ -32,11 +33,6 @@ typedef struct termio_renderer
     /* force re-render entire framebuffer */
     bool last_frame_valid;
 } termio_renderer_t;
-
-typedef termio_error_t (*termio__renderer_render_fn)(
-        termio_renderer_t *renderer);
-
-static termio__renderer_render_fn termio__renderer_render = NULL;
 
 static termio_error_t termio__clip_framebuffer(
         termio_renderer_t *renderer,
@@ -185,14 +181,13 @@ termio_error_t termio_renderer_get_position(
 }
 
 static termio_error_t termio__renderer_render_compact(
-        termio_renderer_t *renderer)
+        termio_renderer_t *renderer,
+        termio__instance_t *instance)
 {
     const uint8_t *data = NULL;
     uint8_t *last_data = NULL;
     size_t stride = 0;
     size_t last_stride = 0;
-    uint32_t width = 0;
-    uint32_t height = 0;
 
     uint64_t render_end_y = 0;
     uint64_t first_cell_y = 0;
@@ -218,8 +213,6 @@ static termio_error_t termio__renderer_render_compact(
         return TERMIO_ERR_PARAM;
 
     data = renderer->current_frame->data;
-    width = renderer->current_frame->width;
-    height = renderer->current_frame->height;
     stride = renderer->current_frame->stride;
     last_data = renderer->last_frame->data;
     last_stride = renderer->last_frame->stride;
@@ -228,11 +221,6 @@ static termio_error_t termio__renderer_render_compact(
         return TERMIO_ERR_UNHANDLED;
 
     if(!data)
-        return TERMIO_ERR_PARAM;
-
-    if(renderer->clip_x > width || renderer->clip_y > height ||
-       renderer->clip_w > width - renderer->clip_x ||
-       renderer->clip_h > height - renderer->clip_y)
         return TERMIO_ERR_PARAM;
 
     if(renderer->clip_w == 0 || renderer->clip_h == 0)
@@ -364,14 +352,13 @@ static termio_error_t termio__renderer_render_compact(
 }
 
 static termio_error_t termio__renderer_render_normal(
-        termio_renderer_t *renderer)
+        termio_renderer_t *renderer,
+        termio__instance_t *instance)
 {
     const uint8_t *data = NULL;
     uint8_t *last_data = NULL;
     size_t stride = 0;
     size_t last_stride = 0;
-    uint32_t width = 0;
-    uint32_t height = 0;
 
     uint8_t current_bg[3] = {0};
     bool bg_valid = false;
@@ -380,8 +367,6 @@ static termio_error_t termio__renderer_render_normal(
         return TERMIO_ERR_PARAM;
 
     data = renderer->current_frame->data;
-    width = renderer->current_frame->width;
-    height = renderer->current_frame->height;
     stride = renderer->current_frame->stride;
     last_data = renderer->last_frame->data;
     last_stride = renderer->last_frame->stride;
@@ -390,11 +375,6 @@ static termio_error_t termio__renderer_render_normal(
         return TERMIO_ERR_UNHANDLED;
 
     if(!data)
-        return TERMIO_ERR_PARAM;
-
-    if(renderer->clip_x > width || renderer->clip_y > height ||
-       renderer->clip_w > width - renderer->clip_x ||
-       renderer->clip_h > height - renderer->clip_y)
         return TERMIO_ERR_PARAM;
 
     if(renderer->clip_w == 0 || renderer->clip_h == 0)
@@ -411,7 +391,8 @@ static termio_error_t termio__renderer_render_normal(
         for(uint32_t x = 0; x < renderer->clip_w; x++)
         {
             uint32_t source_x = renderer->clip_x + x;
-            uint64_t terminal_x = ((uint64_t)renderer->render_x + x) * 2 + 1;
+            uint64_t terminal_x = ((uint64_t)renderer->render_x + x) * 
+                instance->config.pixel_width + 1;
             const uint8_t *pixel = data + source_y * stride + source_x * 4;
             uint8_t *last_pixel = last_data + source_y * last_stride + source_x * 4;
             bool dirty = !renderer->last_frame_valid ||
@@ -441,7 +422,7 @@ static termio_error_t termio__renderer_render_normal(
                 bg_valid = true;
             }
 
-            fputs("  ", stderr);
+            fprintf(stderr, "%*s", instance->config.pixel_width, "");
             memcpy(last_pixel, pixel, 4);
         }
     }
@@ -453,23 +434,38 @@ static termio_error_t termio__renderer_render_normal(
     return TERMIO_ERR_OK;
 }
 
-termio_error_t termio__renderer_set_mode(
+termio_error_t termio__renderer_set_mode_instance(
+        termio__instance_t *instance,
         const termio_render_mode_t render_mode)
 {
+    if(!instance)
+        return TERMIO_ERR_PARAM;
+
     switch(render_mode)
     {
         case TERMIO_RENDER_MODE_COMPACT:
-            termio__renderer_render = termio__renderer_render_compact;
+            instance->renderer_render_fn = termio__renderer_render_compact;
             break;
 
         case TERMIO_RENDER_MODE_NORMAL:
-            termio__renderer_render = termio__renderer_render_normal;
+            instance->renderer_render_fn = termio__renderer_render_normal;
             break;
 
         default:
             return TERMIO_ERR_UNHANDLED;
     }
     return TERMIO_ERR_OK;
+}
+
+
+termio_error_t termio__renderer_set_mode(
+        const termio_render_mode_t render_mode)
+{
+    termio__instance_t *instance = termio__get_instance();
+    if(!instance)
+        return TERMIO_ERR_UNINITIALIZED;
+
+    return termio__renderer_set_mode_instance(instance, render_mode);
 }
 
 termio_error_t termio_renderer_resize(
@@ -508,9 +504,10 @@ termio_error_t termio_renderer_resize(
 termio_error_t termio_renderer_render(
         termio_renderer_t *renderer)
 {
-    if(!termio__renderer_render)
+    termio__instance_t *instance = termio__get_instance();
+    if(!instance)
         return TERMIO_ERR_UNINITIALIZED;
-    return termio__renderer_render(renderer);
+    return instance->renderer_render_fn(renderer, instance);
 }
 
 void termio_renderer_destroy(

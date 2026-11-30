@@ -8,6 +8,13 @@
 #include <termio/termio_config.h>
 #include <termio/termio_init.h>
 
+typedef struct termio_renderer termio_renderer_t;
+typedef struct termio__instance termio__instance_t;
+
+typedef termio_error_t (*termio__renderer_render_fn)(
+        termio_renderer_t *renderer,
+        termio__instance_t *instance);
+
 typedef struct termio__instance
 {
     termio_config_t config;
@@ -24,9 +31,13 @@ typedef struct termio__instance
     bool keyboard_mode_pushed;
     bool any_mouse_event;
     bool mouse_sgr;
+    termio__renderer_render_fn renderer_render_fn;
 } termio__instance_t;
 
 termio__instance_t *termio__get_instance(void);
+termio_error_t termio__renderer_set_mode_instance(
+        termio__instance_t *instance,
+        termio_render_mode_t render_mode);
 bool termio__config_valid(const termio_config_t *config);
 termio_error_t termio__set_keyboard_mode(
         termio__instance_t *instance,
