@@ -19,10 +19,12 @@ typedef struct termio__instance
 {
     termio_config_t config;
     struct sigaction old_sigint;
+    struct sigaction old_sigquit;
     struct sigaction old_sigterm;
     struct sigaction old_sigwinch;
     struct termios old_termios;
     bool sigint_installed;
+    bool sigquit_installed;
     bool sigterm_installed;
     bool sigwinch_installed;
     bool raw_mode;

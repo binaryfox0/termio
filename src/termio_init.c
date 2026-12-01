@@ -48,7 +48,9 @@ static bool termio__install_signals(termio__instance_t *instance)
         return false;
     if(sigaction(SIGINT, &action, &instance->old_sigint) != 0)
         return false;
-    instance->sigint_installed = true;
+    if(sigaction(SIGQUIT, &action, &instance->old_sigquit) != 0)
+        return false;
+    instance->sigquit_installed = true;
     if(sigaction(SIGTERM, &action, &instance->old_sigterm) != 0)
         return false;
     instance->sigterm_installed = true;
@@ -70,6 +72,11 @@ static void termio__restore_signals(termio__instance_t *instance)
     {
         sigaction(SIGTERM, &instance->old_sigterm, NULL);
         instance->sigterm_installed = false;
+    }
+    if(instance->sigquit_installed)
+    {
+        sigaction(SIGQUIT, &instance->old_sigquit, NULL);
+        instance->sigquit_installed = false;
     }
     if(instance->sigint_installed)
     {
