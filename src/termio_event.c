@@ -195,7 +195,7 @@ static termio_mouse_button_t termio__mouse_button(unsigned int code)
         case 0: return TERMIO_MOUSE_BUTTON_LEFT;
         case 1: return TERMIO_MOUSE_BUTTON_MIDDLE;
         case 2: return TERMIO_MOUSE_BUTTON_RIGHT;
-        default: return TERMIO_MOUSE_BUTTON_UNKNOWN;
+        default: return TERMIO_MOUSE_BUTTON_NONE;
     }
 }
 
@@ -221,7 +221,7 @@ static bool termio__read_mouse(termio_event_t *out_event)
     unsigned int row = 0;
     unsigned int button_index = 0;
     unsigned int button_mask = 0;
-    termio_mouse_button_t button = TERMIO_MOUSE_BUTTON_UNKNOWN;
+    termio_mouse_button_t button = TERMIO_MOUSE_BUTTON_NONE;
     termio_mod_t modifiers = TERMIO_MOD_NONE;
     char terminator = '\0';
 
@@ -236,7 +236,7 @@ static bool termio__read_mouse(termio_event_t *out_event)
 
     if(code & TERMIO__MOUSE_MOTION)
     {
-        if(terminator != 'M' || button == TERMIO_MOUSE_BUTTON_UNKNOWN)
+        if(terminator != 'M')
             return false;
 
         out_event->type = TERMIO_EVENT_MOUSE_MOTION;
@@ -250,9 +250,11 @@ static bool termio__read_mouse(termio_event_t *out_event)
     if(terminator == 'm')
     {
         /* SGR release reports may use button code 3 instead of the released button. */
-        if(button == TERMIO_MOUSE_BUTTON_UNKNOWN)
+        if(button == TERMIO_MOUSE_BUTTON_NONE)
         {
-            for(button_index = 0; button_index < TERMIO_MOUSE_BUTTON_COUNT; button_index++)
+            for(button_index = TERMIO_MOUSE_BUTTON_LEFT;
+                    button_index < TERMIO_MOUSE_BUTTON_COUNT;
+                    button_index++)
             {
                 button_mask = 1U << button_index;
                 if(termio__mouse_buttons & button_mask)
@@ -263,12 +265,15 @@ static bool termio__read_mouse(termio_event_t *out_event)
             }
         }
 
-        if(button != TERMIO_MOUSE_BUTTON_UNKNOWN)
+          if(button >= TERMIO_MOUSE_BUTTON_LEFT &&
+              button < TERMIO_MOUSE_BUTTON_COUNT)
             termio__mouse_buttons &= ~(1U << (unsigned int)button);
 
         out_event->button.action = TERMIO_ACTION_RELEASE;
     }
-    else if(terminator == 'M' && button != TERMIO_MOUSE_BUTTON_UNKNOWN)
+        else if(terminator == 'M' &&
+            button >= TERMIO_MOUSE_BUTTON_LEFT &&
+            button < TERMIO_MOUSE_BUTTON_COUNT)
     {
         termio__mouse_buttons |= 1U << (unsigned int)button;
         out_event->button.action = TERMIO_ACTION_PRESS;

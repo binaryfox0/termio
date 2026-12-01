@@ -127,6 +127,7 @@ static const char *input_lab_button_name(termio_mouse_button_t button)
 {
     switch(button)
     {
+        case TERMIO_MOUSE_BUTTON_NONE:   return "NONE";
         case TERMIO_MOUSE_BUTTON_LEFT:   return "LEFT";
         case TERMIO_MOUSE_BUTTON_MIDDLE: return "MIDDLE";
         case TERMIO_MOUSE_BUTTON_RIGHT:  return "RIGHT";
@@ -143,7 +144,9 @@ static void input_lab_format_buttons(
 
     out[0] = '\0';
 
-    for(button = 0; button < TERMIO_MOUSE_BUTTON_COUNT; button++)
+        for(button = TERMIO_MOUSE_BUTTON_LEFT;
+            button < TERMIO_MOUSE_BUTTON_COUNT;
+            button++)
     {
         if(buttons[button])
             input_lab_append(
