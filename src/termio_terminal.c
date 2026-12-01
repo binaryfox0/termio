@@ -81,6 +81,7 @@ termio_error_t termio_get_fit_size(
 
         case TERMIO_RENDER_MODE_NORMAL:
         case TERMIO_RENDER_MODE_ASCII:
+        case TERMIO_RENDER_MODE_BRAILLE:
             *out_width = width / config->pixel_width;
             *out_height = height / config->pixel_height;
             break;

@@ -584,6 +584,190 @@ static termio_error_t termio__renderer_render_ascii(
 
     return TERMIO_ERR_OK;
 }
+static termio_error_t termio__renderer_render_braille(
+        termio_renderer_t *renderer,
+        termio__instance_t *instance)
+{
+    static const uint8_t dot_bits[4][2] = {
+        { 0x01, 0x08 },
+        { 0x02, 0x10 },
+        { 0x04, 0x20 },
+        { 0x40, 0x80 }
+    };
+
+    const uint8_t *data = NULL;
+    uint8_t *last_data = NULL;
+    size_t stride = 0;
+    size_t last_stride = 0;
+
+    uint64_t end_x = 0;
+    uint64_t end_y = 0;
+    uint64_t first_cell_x = 0;
+    uint64_t first_cell_y = 0;
+    uint64_t last_cell_x = 0;
+    uint64_t last_cell_y = 0;
+
+    uint32_t pixel_width = 0;
+    uint32_t pixel_height = 0;
+
+    uint8_t current_fg[3] = {0};
+    bool fg_valid = false;
+
+    if(!renderer || !instance || !renderer->current_frame ||
+       !renderer->last_frame)
+        return TERMIO_ERR_PARAM;
+
+    data = renderer->current_frame->data;
+    stride = renderer->current_frame->stride;
+    last_data = renderer->last_frame->data;
+    last_stride = renderer->last_frame->stride;
+    pixel_width = instance->config.pixel_width;
+    pixel_height = instance->config.pixel_height;
+
+    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
+        return TERMIO_ERR_UNHANDLED;
+    if(!data || !last_data || !pixel_width || !pixel_height)
+        return TERMIO_ERR_PARAM;
+    if(!renderer->clip_w || !renderer->clip_h)
+        return TERMIO_ERR_OK;
+
+    /* Calculate destination Braille cell range. */
+    end_x = (uint64_t)renderer->render_x + renderer->clip_w;
+    end_y = (uint64_t)renderer->render_y + renderer->clip_h;
+    first_cell_x = renderer->render_x / 2;
+    first_cell_y = renderer->render_y / 4;
+    last_cell_x = (end_x - 1) / 2;
+    last_cell_y = (end_y - 1) / 4;
+
+    /* Render each Braille row. */
+    for(uint64_t cell_y = first_cell_y; cell_y <= last_cell_y; cell_y++)
+    {
+        for(uint32_t py = 0; py < pixel_height; py++)
+        {
+            uint64_t terminal_y = cell_y * pixel_height + py + 1;
+            bool dirty_run = false;
+
+            /* Render each Braille column. */
+            for(uint64_t cell_x = first_cell_x; cell_x <= last_cell_x; cell_x++)
+            {
+                uint32_t color_sum[3] = {0};
+                uint32_t color_count = 0;
+                uint8_t color[3] = {0};
+                uint8_t mask = 0;
+                bool dirty = false;
+
+                /* Sample the 2x4 source pixels. */
+                for(uint32_t dy = 0; dy < 4; dy++)
+                {
+                    uint64_t logical_y = cell_y * 4 + dy;
+
+                    if(logical_y < renderer->render_y || logical_y >= end_y)
+                        continue;
+
+                    uint32_t source_y = renderer->clip_y +
+                            (uint32_t)(logical_y - renderer->render_y);
+
+                    for(uint32_t dx = 0; dx < 2; dx++)
+                    {
+                        uint64_t logical_x = cell_x * 2 + dx;
+
+                        if(logical_x < renderer->render_x || logical_x >= end_x)
+                            continue;
+
+                        uint32_t source_x = renderer->clip_x +
+                                (uint32_t)(logical_x - renderer->render_x);
+
+                        const uint8_t *pixel =
+                                data + source_y * stride + source_x * 4;
+                        uint8_t *last_pixel =
+                                last_data + source_y * last_stride + source_x * 4;
+
+                        uint32_t red = pixel[2];
+                        uint32_t green = pixel[1];
+                        uint32_t blue = pixel[0];
+
+                        /* Calculate BT.709 luminance using shifts and additions. */
+                        uint32_t luminance = (
+                                (red << 8) - (red << 5) - (red << 2) - (red << 1) +
+                                (green << 9) + (green << 8) - (green << 5) -
+                                (green << 2) +
+                                (blue << 6) + (blue << 3) + (blue << 1)) >> 10;
+
+                        if(!renderer->last_frame_valid ||
+                           memcmp(pixel, last_pixel, 3) != 0)
+                            dirty = true;
+
+                        if(luminance >= 128)
+                        {
+                            mask |= dot_bits[dy][dx];
+                            color_sum[0] += red;
+                            color_sum[1] += green;
+                            color_sum[2] += blue;
+                            color_count++;
+                        }
+                    }
+                }
+
+                if(!dirty)
+                {
+                    dirty_run = false;
+                    continue;
+                }
+
+                if(!dirty_run)
+                {
+                    fprintf(stderr, "\x1b[%llu;%lluH",
+                            (unsigned long long)terminal_y,
+                            (unsigned long long)(cell_x * pixel_width + 1));
+                    dirty_run = true;
+                }
+
+                /* Update foreground color using active dots. */
+                if(color_count)
+                {
+                    color[0] = (uint8_t)(color_sum[0] / color_count);
+                    color[1] = (uint8_t)(color_sum[1] / color_count);
+                    color[2] = (uint8_t)(color_sum[2] / color_count);
+
+                    if(!fg_valid || memcmp(current_fg, color, 3) != 0)
+                    {
+                        fprintf(stderr, "\x1b[38;2;%u;%u;%um",
+                                (unsigned int)color[0],
+                                (unsigned int)color[1],
+                                (unsigned int)color[2]);
+                        memcpy(current_fg, color, 3);
+                        fg_valid = true;
+                    }
+                }
+
+                /* Encode U+2800 plus the Braille dot mask. */
+                for(uint32_t px = 0; px < pixel_width; px++)
+                {
+                    fputc(0xE2, stderr);
+                    fputc(0xA0 + (mask >> 6), stderr);
+                    fputc(0x80 + (mask & 0x3F), stderr);
+                }
+            }
+        }
+    }
+
+    /* Update the cached framebuffer. */
+    for(uint32_t y = 0; y < renderer->clip_h; y++)
+    {
+        const uint8_t *src = data +
+                (renderer->clip_y + y) * stride + renderer->clip_x * 4;
+        uint8_t *dst = last_data +
+                (renderer->clip_y + y) * last_stride + renderer->clip_x * 4;
+
+        memcpy(dst, src, (size_t)renderer->clip_w * 4);
+    }
+
+    /* Reset style. */
+    fputs("\x1b[0m", stderr);
+    renderer->last_frame_valid = true;
+
+    return TERMIO_ERR_OK;
+}
 
 termio_error_t termio__renderer_set_mode_instance(
         termio__instance_t *instance,
@@ -604,6 +788,10 @@ termio_error_t termio__renderer_set_mode_instance(
 
         case TERMIO_RENDER_MODE_ASCII:
             instance->renderer_render_fn = termio__renderer_render_ascii;
+            break;
+
+        case TERMIO_RENDER_MODE_BRAILLE:
+            instance->renderer_render_fn = termio__renderer_render_braille;
             break;
 
         default:

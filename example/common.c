@@ -28,7 +28,8 @@ static const char *render_mode_strings[TERMIO_RENDER_MODE_COUNT] =
 {
     [TERMIO_RENDER_MODE_COMPACT] = "compact",
     [TERMIO_RENDER_MODE_NORMAL] = "normal",
-    [TERMIO_RENDER_MODE_ASCII] = "ascii"
+    [TERMIO_RENDER_MODE_ASCII] = "ascii",
+    [TERMIO_RENDER_MODE_BRAILLE] = "braille"
 };
 
 static aparse_verify_result_t verify_render_mode(
@@ -43,7 +44,7 @@ static aparse_verify_result_t verify_render_mode(
         if(strcmp(render_mode_strings[i], string) == 0)
             return NULL;
     }
-    return "unknown render mode, expected: compact, normal, ascii";
+    return "unknown render mode, expected: compact, normal, ascii, braille";
 }
 
 static termio_render_mode_t get_render_mode(
@@ -75,7 +76,7 @@ bool common_args_parse(
             .size = APARSE_STRING_UNBOUNDED,
             .out_val = &render_mode,
             .default_val = APARSE_PTR(const char*, "compact"),
-            .help = "Rendering mode (compact, normal, ascii)"
+            .help = "Rendering mode (compact, normal, ascii, braille)"
         },
         {
             .kind = APARSE_ARGUMENT_OPTION,
