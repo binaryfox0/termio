@@ -189,10 +189,13 @@ static termio_error_t termio__renderer_render_compact(
     size_t stride = 0;
     size_t last_stride = 0;
 
-    uint64_t render_end_y = 0;
+    uint64_t first_half_y = 0;
+    uint64_t render_end_half_y = 0;
     uint64_t first_cell_y = 0;
     uint64_t last_cell_y = 0;
 
+    uint32_t pixel_width = 0;
+    uint32_t pixel_height = 0;
     uint32_t source_x = 0;
     uint32_t source_top_y = 0;
     uint32_t source_bottom_y = 0;
@@ -216,6 +219,8 @@ static termio_error_t termio__renderer_render_compact(
     stride = renderer->current_frame->stride;
     last_data = renderer->last_frame->data;
     last_stride = renderer->last_frame->stride;
+    pixel_width = instance->config.pixel_width;
+    pixel_height = instance->config.pixel_height;
 
     if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
         return TERMIO_ERR_UNHANDLED;
@@ -226,27 +231,44 @@ static termio_error_t termio__renderer_render_compact(
     if(renderer->clip_w == 0 || renderer->clip_h == 0)
         return TERMIO_ERR_OK;
 
-    /* Calculate destination cell range. */
-    render_end_y = (uint64_t)renderer->render_y + renderer->clip_h;
-    first_cell_y = renderer->render_y / 2;
-    last_cell_y = (render_end_y - 1) / 2;
+    /* Calculate the destination range in half-block rows. */
+    first_half_y = (uint64_t)renderer->render_y * pixel_height;
+    render_end_half_y =
+            ((uint64_t)renderer->render_y + renderer->clip_h) * pixel_height;
+
+    first_cell_y = first_half_y / 2;
+    last_cell_y = (render_end_half_y - 1) / 2;
 
     /* Render each terminal cell row. */
     for(uint64_t cell_y = first_cell_y; cell_y <= last_cell_y; cell_y++)
     {
-        uint64_t logical_top_y = cell_y * 2;
-        uint64_t logical_bottom_y = logical_top_y + 1;
-        bool top_valid = logical_top_y >= renderer->render_y &&
-                         logical_top_y < render_end_y;
-        bool bottom_valid = logical_bottom_y >= renderer->render_y &&
-                            logical_bottom_y < render_end_y;
+        uint64_t top_half_y = cell_y * 2;
+        uint64_t bottom_half_y = top_half_y + 1;
+        uint64_t terminal_y = cell_y + 1;
+
+        bool top_valid = top_half_y >= first_half_y &&
+                         top_half_y < render_end_half_y;
+        bool bottom_valid = bottom_half_y >= first_half_y &&
+                            bottom_half_y < render_end_half_y;
         bool dirty_run = false;
+
+        if(top_valid)
+        {
+            source_top_y = renderer->clip_y +
+                    (uint32_t)((top_half_y - first_half_y) / pixel_height);
+        }
+
+        if(bottom_valid)
+        {
+            source_bottom_y = renderer->clip_y +
+                    (uint32_t)((bottom_half_y - first_half_y) / pixel_height);
+        }
 
         /* Render each terminal column. */
         for(uint32_t x = 0; x < renderer->clip_w; x++)
         {
-            uint64_t terminal_x = (uint64_t)renderer->render_x + x + 1;
-            uint64_t terminal_y = cell_y + 1;
+            uint64_t terminal_x =
+                    ((uint64_t)renderer->render_x + x) * pixel_width + 1;
             bool dirty = false;
             const char *glyph = NULL;
 
@@ -258,16 +280,12 @@ static termio_error_t termio__renderer_render_compact(
 
             if(top_valid)
             {
-                source_top_y = renderer->clip_y +
-                        (uint32_t)(logical_top_y - renderer->render_y);
                 top = data + source_top_y * stride + source_x * 4;
                 last_top = last_data + source_top_y * last_stride + source_x * 4;
             }
 
             if(bottom_valid)
             {
-                source_bottom_y = renderer->clip_y +
-                        (uint32_t)(logical_bottom_y - renderer->render_y);
                 bottom = data + source_bottom_y * stride + source_x * 4;
                 last_bottom = last_data + source_bottom_y * last_stride + source_x * 4;
             }
@@ -334,14 +352,23 @@ static termio_error_t termio__renderer_render_compact(
                 bg_default = true;
             }
 
-            fputs(glyph, stderr);
-
-            if(top_valid)
-                memcpy(last_top, top, 4);
-
-            if(bottom_valid)
-                memcpy(last_bottom, bottom, 4);
+            for(uint32_t i = 0; i < pixel_width; i++)
+                fputs(glyph, stderr);
         }
+    }
+
+    /*
+     * Update the cached frame after rendering all scaled rows.
+     * A source pixel can occupy multiple terminal half-block rows.
+     */
+    for(uint32_t y = 0; y < renderer->clip_h; y++)
+    {
+        const uint8_t *src = data +
+                (renderer->clip_y + y) * stride + renderer->clip_x * 4;
+        uint8_t *dst = last_data +
+                (renderer->clip_y + y) * last_stride + renderer->clip_x * 4;
+
+        memcpy(dst, src, (size_t)renderer->clip_w * 4);
     }
 
     /* Reset style. */
@@ -384,46 +411,59 @@ static termio_error_t termio__renderer_render_normal(
     for(uint32_t y = 0; y < renderer->clip_h; y++)
     {
         uint32_t source_y = renderer->clip_y + y;
-        uint64_t terminal_y = (uint64_t)renderer->render_y + y + 1;
-        bool dirty_run = false;
+        uint64_t terminal_y =
+                ((uint64_t)renderer->render_y + y) *
+                instance->config.pixel_height + 1;
 
-        /* Render each logical column. */
-        for(uint32_t x = 0; x < renderer->clip_w; x++)
+        for(uint32_t py = 0; py < instance->config.pixel_height; py++)
         {
-            uint32_t source_x = renderer->clip_x + x;
-            uint64_t terminal_x = ((uint64_t)renderer->render_x + x) * 
-                instance->config.pixel_width + 1;
-            const uint8_t *pixel = data + source_y * stride + source_x * 4;
-            uint8_t *last_pixel = last_data + source_y * last_stride + source_x * 4;
-            bool dirty = !renderer->last_frame_valid ||
-                         memcmp(pixel, last_pixel, 3) != 0;
+            bool dirty_run = false;
 
-            if(!dirty)
+            /* Render each logical column. */
+            for(uint32_t x = 0; x < renderer->clip_w; x++)
             {
-                dirty_run = false;
-                continue;
-            }
+                uint32_t source_x = renderer->clip_x + x;
+                uint64_t terminal_x =
+                        ((uint64_t)renderer->render_x + x) *
+                        instance->config.pixel_width + 1;
 
-            if(!dirty_run)
-            {
-                fprintf(stderr, "\x1b[%llu;%lluH",
-                        (unsigned long long)terminal_y,
-                        (unsigned long long)terminal_x);
-                dirty_run = true;
-            }
+                const uint8_t *pixel =
+                        data + source_y * stride + source_x * 4;
+                uint8_t *last_pixel =
+                        last_data + source_y * last_stride + source_x * 4;
 
-            if(!bg_valid || memcmp(current_bg, pixel, 3) != 0)
-            {
-                fprintf(stderr, "\x1b[48;2;%u;%u;%um",
-                        (unsigned int)pixel[2],
-                        (unsigned int)pixel[1],
-                        (unsigned int)pixel[0]);
-                memcpy(current_bg, pixel, 3);
-                bg_valid = true;
-            }
+                bool dirty = !renderer->last_frame_valid ||
+                             memcmp(pixel, last_pixel, 3) != 0;
 
-            fprintf(stderr, "%*s", instance->config.pixel_width, "");
-            memcpy(last_pixel, pixel, 4);
+                if(!dirty)
+                {
+                    dirty_run = false;
+                    continue;
+                }
+
+                if(!dirty_run)
+                {
+                    fprintf(stderr, "\x1b[%llu;%lluH",
+                            (unsigned long long)terminal_y + py,
+                            (unsigned long long)terminal_x);
+                    dirty_run = true;
+                }
+
+                if(!bg_valid || memcmp(current_bg, pixel, 3) != 0)
+                {
+                    fprintf(stderr, "\x1b[48;2;%u;%u;%um",
+                            (unsigned int)pixel[2],
+                            (unsigned int)pixel[1],
+                            (unsigned int)pixel[0]);
+                    memcpy(current_bg, pixel, 3);
+                    bg_valid = true;
+                }
+
+                fprintf(stderr, "%*s", instance->config.pixel_width, "");
+
+                if(py == instance->config.pixel_height - 1)
+                    memcpy(last_pixel, pixel, 4);
+            }
         }
     }
 
