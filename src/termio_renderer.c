@@ -179,6 +179,43 @@ termio_error_t termio_renderer_get_position(
         *out_y = renderer->y;
     return TERMIO_ERR_OK;
 }
+/* ========================================================================= */
+/* MARK: Renderer helpers                                                    */
+/* ========================================================================= */
+
+#define TERMIO__RENDERER_BEGIN(renderer, instance, data, stride, last_data, last_stride) \
+    do { \
+        if(!(renderer) || !(instance) || !(renderer)->current_frame || \
+           !(renderer)->last_frame) \
+            return TERMIO_ERR_PARAM; \
+        \
+        (data) = (renderer)->current_frame->data; \
+        (stride) = (renderer)->current_frame->stride; \
+        (last_data) = (renderer)->last_frame->data; \
+        (last_stride) = (renderer)->last_frame->stride; \
+        \
+        if((renderer)->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32) \
+            return TERMIO_ERR_UNHANDLED; \
+        if(!(data) || !(last_data) || \
+           !(instance)->config.pixel_width || !(instance)->config.pixel_height) \
+            return TERMIO_ERR_PARAM; \
+        if(!(renderer)->clip_w || !(renderer)->clip_h) \
+            return TERMIO_ERR_OK; \
+    } while(0)
+
+#define TERMIO__RENDERER_DIRTY(renderer, pixel, last_pixel) \
+    (!(renderer)->last_frame_valid || memcmp((pixel), (last_pixel), 3) != 0)
+
+#define TERMIO__RENDERER_END(renderer) \
+    do { \
+        fputs("\x1b[0m", stderr); \
+        (renderer)->last_frame_valid = true; \
+        return TERMIO_ERR_OK; \
+    } while(0)
+
+/* ========================================================================= */
+/* MARK: Compact renderer                                                    */
+/* ========================================================================= */
 
 static termio_error_t termio__renderer_render_compact(
         termio_renderer_t *renderer,
@@ -212,24 +249,11 @@ static termio_error_t termio__renderer_render_compact(
     bool bg_valid = false;
     bool bg_default = false;
 
-    if(!renderer || !renderer->current_frame)
-        return TERMIO_ERR_PARAM;
+    TERMIO__RENDERER_BEGIN(
+            renderer, instance, data, stride, last_data, last_stride);
 
-    data = renderer->current_frame->data;
-    stride = renderer->current_frame->stride;
-    last_data = renderer->last_frame->data;
-    last_stride = renderer->last_frame->stride;
     pixel_width = instance->config.pixel_width;
     pixel_height = instance->config.pixel_height;
-
-    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
-        return TERMIO_ERR_UNHANDLED;
-
-    if(!data)
-        return TERMIO_ERR_PARAM;
-
-    if(renderer->clip_w == 0 || renderer->clip_h == 0)
-        return TERMIO_ERR_OK;
 
     /* Calculate the destination range in half-block rows. */
     first_half_y = (uint64_t)renderer->render_y * pixel_height;
@@ -242,26 +266,26 @@ static termio_error_t termio__renderer_render_compact(
     /* Render each terminal cell row. */
     for(uint64_t cell_y = first_cell_y; cell_y <= last_cell_y; cell_y++)
     {
-        uint64_t top_half_y = cell_y * 2;
-        uint64_t bottom_half_y = top_half_y + 1;
+        uint64_t logical_top_y = cell_y * 2;
+        uint64_t logical_bottom_y = logical_top_y + 1;
         uint64_t terminal_y = cell_y + 1;
 
-        bool top_valid = top_half_y >= first_half_y &&
-                         top_half_y < render_end_half_y;
-        bool bottom_valid = bottom_half_y >= first_half_y &&
-                            bottom_half_y < render_end_half_y;
+        bool top_valid = logical_top_y >= first_half_y &&
+                         logical_top_y < render_end_half_y;
+        bool bottom_valid = logical_bottom_y >= first_half_y &&
+                            logical_bottom_y < render_end_half_y;
         bool dirty_run = false;
 
         if(top_valid)
         {
             source_top_y = renderer->clip_y +
-                    (uint32_t)((top_half_y - first_half_y) / pixel_height);
+                    (uint32_t)((logical_top_y - first_half_y) / pixel_height);
         }
 
         if(bottom_valid)
         {
             source_bottom_y = renderer->clip_y +
-                    (uint32_t)((bottom_half_y - first_half_y) / pixel_height);
+                    (uint32_t)((logical_bottom_y - first_half_y) / pixel_height);
         }
 
         /* Render each terminal column. */
@@ -269,6 +293,9 @@ static termio_error_t termio__renderer_render_compact(
         {
             uint64_t terminal_x =
                     ((uint64_t)renderer->render_x + x) * pixel_width + 1;
+
+            bool top_dirty = false;
+            bool bottom_dirty = false;
             bool dirty = false;
             const char *glyph = NULL;
 
@@ -281,18 +308,22 @@ static termio_error_t termio__renderer_render_compact(
             if(top_valid)
             {
                 top = data + source_top_y * stride + source_x * 4;
-                last_top = last_data + source_top_y * last_stride + source_x * 4;
+                last_top = last_data +
+                        source_top_y * last_stride + source_x * 4;
+                top_dirty = TERMIO__RENDERER_DIRTY(
+                        renderer, top, last_top);
             }
 
             if(bottom_valid)
             {
                 bottom = data + source_bottom_y * stride + source_x * 4;
-                last_bottom = last_data + source_bottom_y * last_stride + source_x * 4;
+                last_bottom = last_data +
+                        source_bottom_y * last_stride + source_x * 4;
+                bottom_dirty = TERMIO__RENDERER_DIRTY(
+                        renderer, bottom, last_bottom);
             }
 
-            dirty = !renderer->last_frame_valid ||
-                    (top_valid && memcmp(top, last_top, 3) != 0) ||
-                    (bottom_valid && memcmp(bottom, last_bottom, 3) != 0);
+            dirty = top_dirty || bottom_dirty;
 
             if(!dirty)
             {
@@ -354,29 +385,24 @@ static termio_error_t termio__renderer_render_compact(
 
             for(uint32_t i = 0; i < pixel_width; i++)
                 fputs(glyph, stderr);
+
+            /* Cache pixels after their final half-block occurrence. */
+            if(top_dirty &&
+               (logical_top_y - first_half_y + 1) % pixel_height == 0)
+                memcpy(last_top, top, 4);
+
+            if(bottom_dirty &&
+               (logical_bottom_y - first_half_y + 1) % pixel_height == 0)
+                memcpy(last_bottom, bottom, 4);
         }
     }
 
-    /*
-     * Update the cached frame after rendering all scaled rows.
-     * A source pixel can occupy multiple terminal half-block rows.
-     */
-    for(uint32_t y = 0; y < renderer->clip_h; y++)
-    {
-        const uint8_t *src = data +
-                (renderer->clip_y + y) * stride + renderer->clip_x * 4;
-        uint8_t *dst = last_data +
-                (renderer->clip_y + y) * last_stride + renderer->clip_x * 4;
-
-        memcpy(dst, src, (size_t)renderer->clip_w * 4);
-    }
-
-    /* Reset style. */
-    fputs("\x1b[0m", stderr);
-    renderer->last_frame_valid = true;
-
-    return TERMIO_ERR_OK;
+    TERMIO__RENDERER_END(renderer);
 }
+
+/* ========================================================================= */
+/* MARK: Normal renderer                                                     */
+/* ========================================================================= */
 
 static termio_error_t termio__renderer_render_normal(
         termio_renderer_t *renderer,
@@ -387,35 +413,26 @@ static termio_error_t termio__renderer_render_normal(
     size_t stride = 0;
     size_t last_stride = 0;
 
+    uint32_t pixel_width = 0;
+    uint32_t pixel_height = 0;
+
     uint8_t current_bg[3] = {0};
     bool bg_valid = false;
 
-    if(!renderer || !renderer->current_frame)
-        return TERMIO_ERR_PARAM;
+    TERMIO__RENDERER_BEGIN(
+            renderer, instance, data, stride, last_data, last_stride);
 
-    data = renderer->current_frame->data;
-    stride = renderer->current_frame->stride;
-    last_data = renderer->last_frame->data;
-    last_stride = renderer->last_frame->stride;
-
-    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
-        return TERMIO_ERR_UNHANDLED;
-
-    if(!data)
-        return TERMIO_ERR_PARAM;
-
-    if(renderer->clip_w == 0 || renderer->clip_h == 0)
-        return TERMIO_ERR_OK;
+    pixel_width = instance->config.pixel_width;
+    pixel_height = instance->config.pixel_height;
 
     /* Render each logical row. */
     for(uint32_t y = 0; y < renderer->clip_h; y++)
     {
         uint32_t source_y = renderer->clip_y + y;
         uint64_t terminal_y =
-                ((uint64_t)renderer->render_y + y) *
-                instance->config.pixel_height + 1;
+                ((uint64_t)renderer->render_y + y) * pixel_height + 1;
 
-        for(uint32_t py = 0; py < instance->config.pixel_height; py++)
+        for(uint32_t py = 0; py < pixel_height; py++)
         {
             bool dirty_run = false;
 
@@ -424,18 +441,14 @@ static termio_error_t termio__renderer_render_normal(
             {
                 uint32_t source_x = renderer->clip_x + x;
                 uint64_t terminal_x =
-                        ((uint64_t)renderer->render_x + x) *
-                        instance->config.pixel_width + 1;
+                        ((uint64_t)renderer->render_x + x) * pixel_width + 1;
 
                 const uint8_t *pixel =
                         data + source_y * stride + source_x * 4;
                 uint8_t *last_pixel =
                         last_data + source_y * last_stride + source_x * 4;
 
-                bool dirty = !renderer->last_frame_valid ||
-                             memcmp(pixel, last_pixel, 3) != 0;
-
-                if(!dirty)
+                if(!TERMIO__RENDERER_DIRTY(renderer, pixel, last_pixel))
                 {
                     dirty_run = false;
                     continue;
@@ -459,20 +472,22 @@ static termio_error_t termio__renderer_render_normal(
                     bg_valid = true;
                 }
 
-                fprintf(stderr, "%*s", instance->config.pixel_width, "");
+                for(uint32_t px = 0; px < pixel_width; px++)
+                    fputc(' ', stderr);
 
-                if(py == instance->config.pixel_height - 1)
+                /* Cache after the final physical row. */
+                if(py == pixel_height - 1)
                     memcpy(last_pixel, pixel, 4);
             }
         }
     }
 
-    /* Reset style. */
-    fputs("\x1b[0m", stderr);
-    renderer->last_frame_valid = true;
-
-    return TERMIO_ERR_OK;
+    TERMIO__RENDERER_END(renderer);
 }
+
+/* ========================================================================= */
+/* MARK: ASCII renderer                                                      */
+/* ========================================================================= */
 
 static termio_error_t termio__renderer_render_ascii(
         termio_renderer_t *renderer,
@@ -485,33 +500,26 @@ static termio_error_t termio__renderer_render_ascii(
     size_t stride = 0;
     size_t last_stride = 0;
 
+    uint32_t pixel_width = 0;
+    uint32_t pixel_height = 0;
+
     uint8_t current_fg[3] = {0};
     bool fg_valid = false;
 
-    if(!renderer || !renderer->current_frame)
-        return TERMIO_ERR_PARAM;
+    TERMIO__RENDERER_BEGIN(
+            renderer, instance, data, stride, last_data, last_stride);
 
-    data = renderer->current_frame->data;
-    stride = renderer->current_frame->stride;
-    last_data = renderer->last_frame->data;
-    last_stride = renderer->last_frame->stride;
-
-    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
-        return TERMIO_ERR_UNHANDLED;
-    if(!data)
-        return TERMIO_ERR_PARAM;
-    if(renderer->clip_w == 0 || renderer->clip_h == 0)
-        return TERMIO_ERR_OK;
+    pixel_width = instance->config.pixel_width;
+    pixel_height = instance->config.pixel_height;
 
     /* Render each logical row. */
     for(uint32_t y = 0; y < renderer->clip_h; y++)
     {
         uint32_t source_y = renderer->clip_y + y;
-        uint64_t terminal_y = 
-                ((uint64_t)renderer->render_y + y) *
-                instance->config.pixel_height + 1;
+        uint64_t terminal_y =
+                ((uint64_t)renderer->render_y + y) * pixel_height + 1;
 
-        for(uint32_t py = 0; py < instance->config.pixel_height; py++)
+        for(uint32_t py = 0; py < pixel_height; py++)
         {
             bool dirty_run = false;
 
@@ -520,11 +528,12 @@ static termio_error_t termio__renderer_render_ascii(
             {
                 uint32_t source_x = renderer->clip_x + x;
                 uint64_t terminal_x =
-                        ((uint64_t)renderer->render_x + x) *
-                        instance->config.pixel_width + 1;
+                        ((uint64_t)renderer->render_x + x) * pixel_width + 1;
 
-                const uint8_t *pixel = data + source_y * stride + source_x * 4;
-                uint8_t *last_pixel = last_data + source_y * last_stride + source_x * 4;
+                const uint8_t *pixel =
+                        data + source_y * stride + source_x * 4;
+                uint8_t *last_pixel =
+                        last_data + source_y * last_stride + source_x * 4;
 
                 uint32_t red = pixel[2];
                 uint32_t green = pixel[1];
@@ -532,10 +541,7 @@ static termio_error_t termio__renderer_render_ascii(
                 uint32_t luminance = 0;
                 size_t glyph_idx = 0;
 
-                bool dirty = !renderer->last_frame_valid ||
-                             memcmp(pixel, last_pixel, 3) != 0;
-
-                if(!dirty)
+                if(!TERMIO__RENDERER_DIRTY(renderer, pixel, last_pixel))
                 {
                     dirty_run = false;
                     continue;
@@ -569,21 +575,23 @@ static termio_error_t termio__renderer_render_ascii(
                     fg_valid = true;
                 }
 
-                for(uint32_t px = 0; px < instance->config.pixel_width; px++)
+                for(uint32_t px = 0; px < pixel_width; px++)
                     fputc(ramp[glyph_idx], stderr);
 
-                if(py == instance->config.pixel_height - 1)
+                /* Cache after the final physical row. */
+                if(py == pixel_height - 1)
                     memcpy(last_pixel, pixel, 4);
             }
         }
     }
 
-    /* Reset style. */
-    fputs("\x1b[0m", stderr);
-    renderer->last_frame_valid = true;
-
-    return TERMIO_ERR_OK;
+    TERMIO__RENDERER_END(renderer);
 }
+
+/* ========================================================================= */
+/* MARK: Braille renderer                                                    */
+/* ========================================================================= */
+
 static termio_error_t termio__renderer_render_braille(
         termio_renderer_t *renderer,
         termio__instance_t *instance)
@@ -600,6 +608,9 @@ static termio_error_t termio__renderer_render_braille(
     size_t stride = 0;
     size_t last_stride = 0;
 
+    uint32_t pixel_width = 0;
+    uint32_t pixel_height = 0;
+
     uint64_t end_x = 0;
     uint64_t end_y = 0;
     uint64_t first_cell_x = 0;
@@ -607,29 +618,14 @@ static termio_error_t termio__renderer_render_braille(
     uint64_t last_cell_x = 0;
     uint64_t last_cell_y = 0;
 
-    uint32_t pixel_width = 0;
-    uint32_t pixel_height = 0;
-
     uint8_t current_fg[3] = {0};
     bool fg_valid = false;
 
-    if(!renderer || !instance || !renderer->current_frame ||
-       !renderer->last_frame)
-        return TERMIO_ERR_PARAM;
+    TERMIO__RENDERER_BEGIN(
+            renderer, instance, data, stride, last_data, last_stride);
 
-    data = renderer->current_frame->data;
-    stride = renderer->current_frame->stride;
-    last_data = renderer->last_frame->data;
-    last_stride = renderer->last_frame->stride;
     pixel_width = instance->config.pixel_width;
     pixel_height = instance->config.pixel_height;
-
-    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
-        return TERMIO_ERR_UNHANDLED;
-    if(!data || !last_data || !pixel_width || !pixel_height)
-        return TERMIO_ERR_PARAM;
-    if(!renderer->clip_w || !renderer->clip_h)
-        return TERMIO_ERR_OK;
 
     /* Calculate destination Braille cell range. */
     end_x = (uint64_t)renderer->render_x + renderer->clip_w;
@@ -685,17 +681,21 @@ static termio_error_t termio__renderer_render_braille(
                         uint32_t red = pixel[2];
                         uint32_t green = pixel[1];
                         uint32_t blue = pixel[0];
+                        uint32_t luminance = 0;
+
+                        bool pixel_dirty = TERMIO__RENDERER_DIRTY(
+                                renderer, pixel, last_pixel);
+
+                        if(pixel_dirty)
+                            dirty = true;
 
                         /* Calculate BT.709 luminance using shifts and additions. */
-                        uint32_t luminance = (
-                                (red << 8) - (red << 5) - (red << 2) - (red << 1) +
-                                (green << 9) + (green << 8) - (green << 5) -
-                                (green << 2) +
+                        luminance = (
+                                (red << 8) - (red << 5) - (red << 2) -
+                                (red << 1) +
+                                (green << 9) + (green << 8) -
+                                (green << 5) - (green << 2) +
                                 (blue << 6) + (blue << 3) + (blue << 1)) >> 10;
-
-                        if(!renderer->last_frame_valid ||
-                           memcmp(pixel, last_pixel, 3) != 0)
-                            dirty = true;
 
                         if(luminance >= 128)
                         {
@@ -705,6 +705,10 @@ static termio_error_t termio__renderer_render_braille(
                             color_sum[2] += blue;
                             color_count++;
                         }
+
+                        /* Cache changed pixels after the final physical row. */
+                        if(pixel_dirty && py == pixel_height - 1)
+                            memcpy(last_pixel, pixel, 4);
                     }
                 }
 
@@ -751,23 +755,12 @@ static termio_error_t termio__renderer_render_braille(
         }
     }
 
-    /* Update the cached framebuffer. */
-    for(uint32_t y = 0; y < renderer->clip_h; y++)
-    {
-        const uint8_t *src = data +
-                (renderer->clip_y + y) * stride + renderer->clip_x * 4;
-        uint8_t *dst = last_data +
-                (renderer->clip_y + y) * last_stride + renderer->clip_x * 4;
-
-        memcpy(dst, src, (size_t)renderer->clip_w * 4);
-    }
-
-    /* Reset style. */
-    fputs("\x1b[0m", stderr);
-    renderer->last_frame_valid = true;
-
-    return TERMIO_ERR_OK;
+    TERMIO__RENDERER_END(renderer);
 }
+
+#undef TERMIO__RENDERER_BEGIN
+#undef TERMIO__RENDERER_DIRTY
+#undef TERMIO__RENDERER_END
 
 termio_error_t termio__renderer_set_mode_instance(
         termio__instance_t *instance,
