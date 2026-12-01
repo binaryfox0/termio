@@ -60,7 +60,7 @@ static bool termio__event_queue_reserve(
     return true;
 }
 
-bool termio__event_queue_init(termio__event_queue_t *queue)
+bool termio__event_queue_create(termio__event_queue_t *queue)
 {
     if(!queue)
         return false;
@@ -119,27 +119,4 @@ bool termio__event_queue_pop(
         queue->head = 0;
 
     return true;
-}
-
-void termio__event_queue_clear(termio__event_queue_t *queue)
-{
-    if(!queue)
-        return;
-
-    queue->head = 0;
-    queue->count = 0;
-}
-
-/* ========================================================================= */
-/* MARK: Queue information                                                   */
-/* ========================================================================= */
-
-size_t termio__event_queue_size(const termio__event_queue_t *queue)
-{
-    return queue ? queue->count : 0;
-}
-
-bool termio__event_queue_empty(const termio__event_queue_t *queue)
-{
-    return !queue || queue->count == 0;
 }

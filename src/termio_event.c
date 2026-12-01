@@ -547,6 +547,7 @@ static bool termio__decode_csi(
 
 termio_error_t termio_event_poll(termio_event_t *out_event)
 {
+    termio__instance_t *instance = NULL;
     int ch0 = 0;
     int ch1 = 0;
     int ch2 = 0;
@@ -555,8 +556,11 @@ termio_error_t termio_event_poll(termio_event_t *out_event)
     if(!out_event)
         return TERMIO_ERR_PARAM;
 
-    *out_event = (termio_event_t){0};
+    instance = termio__get_instance();
+    if(!instance)
+        return TERMIO_ERR_UNINITIALIZED;
 
+    *out_event = (termio_event_t){0};
     if(termio__quit_requested)
     {
         termio__quit_requested = 0;
@@ -629,6 +633,9 @@ termio_error_t termio_event_poll(termio_event_t *out_event)
     }
 
     if(termio__decode_byte(ch0, TERMIO_MOD_NONE, out_event))
+        return TERMIO_ERR_OK;
+
+    if(termio__event_queue_pop(&instance->event_queue, out_event))
         return TERMIO_ERR_OK;
 
     return TERMIO_ERR_AGAIN;

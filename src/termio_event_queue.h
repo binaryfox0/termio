@@ -14,7 +14,7 @@ typedef struct termio__event_queue_t
     size_t count;
 } termio__event_queue_t;
 
-bool termio__event_queue_init(termio__event_queue_t *queue);
+bool termio__event_queue_create(termio__event_queue_t *queue);
 void termio__event_queue_destroy(termio__event_queue_t *queue);
 bool termio__event_queue_push(
         termio__event_queue_t *queue,
@@ -22,8 +22,5 @@ bool termio__event_queue_push(
 bool termio__event_queue_pop(
         termio__event_queue_t *queue,
         termio_event_t *event);
-void termio__event_queue_clear(termio__event_queue_t *queue);
-size_t termio__event_queue_size(const termio__event_queue_t *queue);
-bool termio__event_queue_empty(const termio__event_queue_t *queue);
 
 #endif
