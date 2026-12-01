@@ -289,7 +289,7 @@ static void termio__cleanup(termio__instance_t *instance)
 
     termio__disable_raw_mode(instance);
     termio__restore_signals(instance);
-    termio__event_cleanup();
+    termio__event_cleanup(instance);
 }
 
 /* ========================================================================= */
@@ -318,7 +318,7 @@ termio_error_t termio_init(const termio_config_t *config)
 
     memset(&termio__instance, 0, sizeof(termio__instance));
     termio__instance.config = initial_config;
-    termio__event_reset();
+    termio__event_cleanup(&termio__instance);
 
     if(!termio__install_signals(&termio__instance))
     {
