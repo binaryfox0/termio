@@ -198,6 +198,7 @@ int main(int argc, char **argv)
     if(err != TERMIO_ERR_OK)
         return 1;
 
+    common_args_pre_apply(&args);
     err = termio_get_fit_size(&width, &height);
     if(err != TERMIO_ERR_OK || !width || !height ||
        width > INT_MAX || height > INT_MAX)
@@ -240,7 +241,7 @@ int main(int argc, char **argv)
     if(err != TERMIO_ERR_OK)
         goto cleanup;
 
-    common_args_apply(&args, renderer);
+    common_args_post_apply(&args, renderer);
 
     result = 0;
     clock_gettime(CLOCK_MONOTONIC, &previous_time);

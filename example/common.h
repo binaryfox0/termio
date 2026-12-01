@@ -33,7 +33,10 @@ bool common_args_parse(
         const size_t extend_args_count,
         common_args_t *out_args);
 
-void common_args_apply(
+void common_args_pre_apply(
+        const common_args_t *args);
+
+void common_args_post_apply(
         const common_args_t *args,
         termio_renderer_t *renderer);
 

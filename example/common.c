@@ -158,12 +158,17 @@ bool common_args_parse(
     return true;
 }
 
-void common_args_apply(
-        const common_args_t *args,
-        termio_renderer_t *renderer)
+void common_args_pre_apply(
+        const common_args_t *args)
 {
     termio_set_render_mode(args->render_mode);
     termio_set_pixel_size(args->pixel_width, args->pixel_height);
+}
+
+void common_args_post_apply(
+        const common_args_t *args,
+        termio_renderer_t *renderer)
+{
     termio_renderer_set_position(renderer, args->render_x, args->render_y);
 }
 
