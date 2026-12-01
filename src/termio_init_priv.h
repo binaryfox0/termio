@@ -7,6 +7,7 @@
 
 #include <termio/termio_config.h>
 #include <termio/termio_init.h>
+#include "termio_event_queue.h"
 
 typedef struct termio_renderer termio_renderer_t;
 typedef struct termio__instance termio__instance_t;
@@ -34,6 +35,7 @@ typedef struct termio__instance
     bool any_mouse_event;
     bool mouse_sgr;
     termio__renderer_render_fn renderer_render_fn;
+    termio__event_queue_t event_queue;
 } termio__instance_t;
 
 termio__instance_t *termio__get_instance(void);

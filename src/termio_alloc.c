@@ -3,6 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+void *termio__malloc(
+        const size_t size)
+{
+    return malloc(size);
+}
+
 void *termio__calloc(
         const size_t nmemb, 
         const size_t size)

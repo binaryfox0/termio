@@ -652,3 +652,13 @@ void termio__event_reset(void)
     termio__resize_requested = 0;
     termio__mouse_buttons = 0;
 }
+
+void termio__event_cleanup(void)
+{
+    termio__instance_t *instance = termio__get_instance();
+    if(!instance)
+        return;
+    
+    termio__event_reset();
+    termio__event_queue_destroy(&instance->event_queue);
+}
