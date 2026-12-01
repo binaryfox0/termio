@@ -474,6 +474,117 @@ static termio_error_t termio__renderer_render_normal(
     return TERMIO_ERR_OK;
 }
 
+static termio_error_t termio__renderer_render_ascii(
+        termio_renderer_t *renderer,
+        termio__instance_t *instance)
+{
+    static const char ramp[] = " .:-=+*#%@";
+
+    const uint8_t *data = NULL;
+    uint8_t *last_data = NULL;
+    size_t stride = 0;
+    size_t last_stride = 0;
+
+    uint8_t current_fg[3] = {0};
+    bool fg_valid = false;
+
+    if(!renderer || !renderer->current_frame)
+        return TERMIO_ERR_PARAM;
+
+    data = renderer->current_frame->data;
+    stride = renderer->current_frame->stride;
+    last_data = renderer->last_frame->data;
+    last_stride = renderer->last_frame->stride;
+
+    if(renderer->current_frame->pixel_format != TERMIO_PIXEL_FORMAT_BGRA32)
+        return TERMIO_ERR_UNHANDLED;
+    if(!data)
+        return TERMIO_ERR_PARAM;
+    if(renderer->clip_w == 0 || renderer->clip_h == 0)
+        return TERMIO_ERR_OK;
+
+    /* Render each logical row. */
+    for(uint32_t y = 0; y < renderer->clip_h; y++)
+    {
+        uint32_t source_y = renderer->clip_y + y;
+        uint64_t terminal_y = 
+                ((uint64_t)renderer->render_y + y) *
+                instance->config.pixel_height + 1;
+
+        for(uint32_t py = 0; py < instance->config.pixel_height; py++)
+        {
+            bool dirty_run = false;
+
+            /* Render each logical column. */
+            for(uint32_t x = 0; x < renderer->clip_w; x++)
+            {
+                uint32_t source_x = renderer->clip_x + x;
+                uint64_t terminal_x =
+                        ((uint64_t)renderer->render_x + x) *
+                        instance->config.pixel_width + 1;
+
+                const uint8_t *pixel = data + source_y * stride + source_x * 4;
+                uint8_t *last_pixel = last_data + source_y * last_stride + source_x * 4;
+
+                uint32_t red = pixel[2];
+                uint32_t green = pixel[1];
+                uint32_t blue = pixel[0];
+                uint32_t luminance = 0;
+                size_t glyph_idx = 0;
+
+                bool dirty = !renderer->last_frame_valid ||
+                             memcmp(pixel, last_pixel, 3) != 0;
+
+                if(!dirty)
+                {
+                    dirty_run = false;
+                    continue;
+                }
+
+                if(!dirty_run)
+                {
+                    fprintf(stderr, "\x1b[%llu;%lluH",
+                            (unsigned long long)terminal_y + py,
+                            (unsigned long long)terminal_x);
+                    dirty_run = true;
+                }
+
+                /* Calculate BT.709 luminance using shifts and additions. */
+                luminance = (
+                        (red << 8) - (red << 5) - (red << 2) - (red << 1) +
+                        (green << 9) + (green << 8) - (green << 5) -
+                        (green << 2) +
+                        (blue << 6) + (blue << 3) + (blue << 1)) >> 10;
+
+                glyph_idx = (size_t)luminance * (sizeof(ramp) - 2) / 255;
+
+                /* Update foreground color. */
+                if(!fg_valid || memcmp(current_fg, pixel, 3) != 0)
+                {
+                    fprintf(stderr, "\x1b[38;2;%u;%u;%um",
+                            (unsigned int)red,
+                            (unsigned int)green,
+                            (unsigned int)blue);
+                    memcpy(current_fg, pixel, 3);
+                    fg_valid = true;
+                }
+
+                for(uint32_t px = 0; px < instance->config.pixel_width; px++)
+                    fputc(ramp[glyph_idx], stderr);
+
+                if(py == instance->config.pixel_height - 1)
+                    memcpy(last_pixel, pixel, 4);
+            }
+        }
+    }
+
+    /* Reset style. */
+    fputs("\x1b[0m", stderr);
+    renderer->last_frame_valid = true;
+
+    return TERMIO_ERR_OK;
+}
+
 termio_error_t termio__renderer_set_mode_instance(
         termio__instance_t *instance,
         const termio_render_mode_t render_mode)
@@ -489,6 +600,10 @@ termio_error_t termio__renderer_set_mode_instance(
 
         case TERMIO_RENDER_MODE_NORMAL:
             instance->renderer_render_fn = termio__renderer_render_normal;
+            break;
+
+        case TERMIO_RENDER_MODE_ASCII:
+            instance->renderer_render_fn = termio__renderer_render_ascii;
             break;
 
         default:

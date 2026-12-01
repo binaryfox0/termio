@@ -80,6 +80,7 @@ termio_error_t termio_get_fit_size(
             break;
 
         case TERMIO_RENDER_MODE_NORMAL:
+        case TERMIO_RENDER_MODE_ASCII:
             *out_width = width / config->pixel_width;
             *out_height = height / config->pixel_height;
             break;

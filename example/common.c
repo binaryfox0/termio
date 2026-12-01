@@ -2,7 +2,9 @@
 
 #include <stdio.h>
 #include <string.h>
+
 #include <termio/termio_event.h>
+#include <termio/termio_renderer.h>
 
 bool common_handle_key(
         const termio_keyboard_event_t *event,
@@ -25,7 +27,8 @@ bool common_handle_key(
 static const char *render_mode_strings[TERMIO_RENDER_MODE_COUNT] =
 {
     [TERMIO_RENDER_MODE_COMPACT] = "compact",
-    [TERMIO_RENDER_MODE_NORMAL] = "normal"
+    [TERMIO_RENDER_MODE_NORMAL] = "normal",
+    [TERMIO_RENDER_MODE_ASCII] = "ascii"
 };
 
 static aparse_verify_result_t verify_render_mode(
@@ -40,7 +43,7 @@ static aparse_verify_result_t verify_render_mode(
         if(strcmp(render_mode_strings[i], string) == 0)
             return NULL;
     }
-    return "unknown render mode, expected: compact, normal";
+    return "unknown render mode, expected: compact, normal, ascii";
 }
 
 static termio_render_mode_t get_render_mode(
@@ -62,7 +65,7 @@ bool common_args_parse(
         common_args_t *out_args)
 {
     const char *render_mode = NULL;
-    const aparse_argument_t args[] = 
+    const aparse_argument_t args[] =
     {
         {
             .kind = APARSE_ARGUMENT_OPTION,
@@ -72,7 +75,7 @@ bool common_args_parse(
             .size = APARSE_STRING_UNBOUNDED,
             .out_val = &render_mode,
             .default_val = APARSE_PTR(const char*, "compact"),
-            .help = "libtermio renderer mode (compact, normal)"
+            .help = "Rendering mode (compact, normal, ascii)"
         },
         {
             .kind = APARSE_ARGUMENT_OPTION,
@@ -82,7 +85,7 @@ bool common_args_parse(
             .size = sizeof(out_args->pixel_width),
             .out_val = &out_args->pixel_width,
             .default_val = APARSE_PTR(uint32_t, 1),
-            .help = "Logical pixel width in terminal cells"
+            .help = "Horizontal logical pixel scale"
         },
         {
             .kind = APARSE_ARGUMENT_OPTION,
@@ -92,7 +95,27 @@ bool common_args_parse(
             .size = sizeof(out_args->pixel_height),
             .out_val = &out_args->pixel_height,
             .default_val = APARSE_PTR(uint32_t, 1),
-            .help = "Logical pixel height in terminal cells"
+            .help = "Vertical logical pixel scale"
+        },
+        {
+            .kind = APARSE_ARGUMENT_OPTION,
+            .shortopt = "-x",
+            .longopt = NULL,
+            .type = APARSE_TYPE_INT,
+            .size = sizeof(out_args->render_x),
+            .out_val = &out_args->render_x,
+            .default_val = APARSE_PTR(int32_t, 0),
+            .help = "Horizontal rendering offset"
+        },
+        {
+            .kind = APARSE_ARGUMENT_OPTION,
+            .shortopt = "-y",
+            .longopt = NULL,
+            .type = APARSE_TYPE_INT,
+            .size = sizeof(out_args->render_y),
+            .out_val = &out_args->render_y,
+            .default_val = APARSE_PTR(int32_t, 0),
+            .help = "Vertical rendering offset"
         },
         {
             .kind = APARSE_ARGUMENT_EXTENSION,
@@ -135,10 +158,13 @@ bool common_args_parse(
     return true;
 }
 
-void common_args_apply(const common_args_t *args)
+void common_args_apply(
+        const common_args_t *args,
+        termio_renderer_t *renderer)
 {
     termio_set_render_mode(args->render_mode);
     termio_set_pixel_size(args->pixel_width, args->pixel_height);
+    termio_renderer_set_position(renderer, args->render_x, args->render_y);
 }
 
 void common_args_destroy(common_args_t *args)

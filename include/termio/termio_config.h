@@ -9,6 +9,7 @@ typedef enum termio_render_mode
 {
     TERMIO_RENDER_MODE_COMPACT,
     TERMIO_RENDER_MODE_NORMAL,
+    TERMIO_RENDER_MODE_ASCII,
     TERMIO_RENDER_MODE_COUNT
 } termio_render_mode_t;
 

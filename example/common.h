@@ -9,6 +9,7 @@
 #define COMMON_ARRSZ(arr) (sizeof((arr)) / sizeof((arr)[0]))
 
 typedef struct termio_keyboard_event termio_keyboard_event_t;
+typedef struct termio_renderer termio_renderer_t;
 
 typedef struct
 {
@@ -17,6 +18,8 @@ typedef struct
     termio_render_mode_t render_mode;
     uint32_t pixel_width;
     uint32_t pixel_height;
+    int32_t render_x;
+    int32_t render_y;
 } common_args_t;
 
 bool common_handle_key(
@@ -29,7 +32,11 @@ bool common_args_parse(
         const aparse_argument_t *extend_args,
         const size_t extend_args_count,
         common_args_t *out_args);
-void common_args_apply(const common_args_t *args);
+
+void common_args_apply(
+        const common_args_t *args,
+        termio_renderer_t *renderer);
+
 void common_args_destroy(common_args_t *args);
 
 #endif /* EXAMPLE_COMMON_H */
