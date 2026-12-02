@@ -94,6 +94,9 @@ termio_error_t termio__event_queue_pop(
     if(!queue || !out_event || !queue->count)
         return TERMIO_ERR_PARAM;
 
+    if(queue->count == 0)
+        return TERMIO_ERR_AGAIN;
+
     *out_event = queue->events[queue->head];
     if(++queue->head == queue->capacity)
         queue->head = 0;

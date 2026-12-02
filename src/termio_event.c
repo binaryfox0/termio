@@ -10,6 +10,7 @@
 #include <termio/termio_terminal.h>
 #include "termio_init_priv.h"
 #include "termio_event_priv.h"
+#include "termio_terminal_priv.h"
 
 #define TERMIO__MOUSE_SHIFT   0x04U
 #define TERMIO__MOUSE_ALT     0x08U
@@ -220,6 +221,8 @@ static bool termio__read_mouse(termio_event_t *out_event)
     unsigned int row = 0;
     unsigned int button_index = 0;
     unsigned int button_mask = 0;
+    uint32_t logical_x = 0;
+    uint32_t logical_y = 0;
     termio_mouse_button_t button = TERMIO_MOUSE_BUTTON_NONE;
     termio_mod_t modifiers = TERMIO_MOD_NONE;
     char terminator = '\0';
@@ -233,14 +236,21 @@ static bool termio__read_mouse(termio_event_t *out_event)
     button = termio__mouse_button(code);
     modifiers = termio__mouse_modifiers(code);
 
+    if(termio__terminal_to_logical_pixel(
+               column ? column - 1U : 0U,
+               row ? row - 1U : 0U,
+               &logical_x,
+               &logical_y) != TERMIO_ERR_OK)
+        return false;
+
     if(code & TERMIO__MOUSE_MOTION)
     {
         if(terminator != 'M')
             return false;
 
         out_event->type = TERMIO_EVENT_MOUSE_MOTION;
-        out_event->motion.x = (float)(column ? column - 1U : 0U);
-        out_event->motion.y = (float)(row ? row - 1U : 0U);
+        out_event->motion.x = (float)logical_x;
+        out_event->motion.y = (float)logical_y;
         out_event->motion.button = button;
         out_event->motion.modifiers = modifiers;
         return true;
@@ -283,8 +293,8 @@ static bool termio__read_mouse(termio_event_t *out_event)
     out_event->type = TERMIO_EVENT_MOUSE_BUTTON;
     out_event->button.button = button;
     out_event->button.modifiers = modifiers;
-    out_event->button.x = (float)(column ? column - 1U : 0U);
-    out_event->button.y = (float)(row ? row - 1U : 0U);
+    out_event->button.x = (float)logical_x;
+    out_event->button.y = (float)logical_y;
     return true;
 }
 
@@ -577,6 +587,9 @@ termio_error_t termio_event_poll(termio_event_t *out_event)
         return TERMIO_ERR_OK;
     }
 
+    if(termio__event_queue_pop(&instance->event_queue, out_event) == TERMIO_ERR_OK)
+        return TERMIO_ERR_OK;
+
     ch0 = termio__read_char();
     if(ch0 < 0)
         return TERMIO_ERR_AGAIN;
@@ -632,9 +645,6 @@ termio_error_t termio_event_poll(termio_event_t *out_event)
     }
 
     if(termio__decode_byte(ch0, TERMIO_MOD_NONE, out_event))
-        return TERMIO_ERR_OK;
-
-    if(termio__event_queue_pop(&instance->event_queue, out_event))
         return TERMIO_ERR_OK;
 
     return TERMIO_ERR_AGAIN;

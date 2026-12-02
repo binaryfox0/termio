@@ -36,9 +36,9 @@ typedef struct termio_renderer
     uint32_t clip_w;
     uint32_t clip_h;
 
-    /* Destination position on the terminal */
-    uint32_t render_x;
-    uint32_t render_y;
+    /* Clipped destination in logical framebuffer pixels. */
+    uint32_t logical_render_x;
+    uint32_t logical_render_y;
 
     /* force re-render entire framebuffer */
     bool last_frame_valid;
@@ -177,8 +177,8 @@ static termio_error_t termio__clip_framebuffer(
         renderer->clip_w = 0;
         renderer->clip_h = 0;
 
-        renderer->render_x = 0;
-        renderer->render_y = 0;
+        renderer->logical_render_x = 0;
+        renderer->logical_render_y = 0;
         return TERMIO_ERR_OK;
     }
 
@@ -189,8 +189,8 @@ static termio_error_t termio__clip_framebuffer(
     renderer->clip_h = (uint32_t)(clip_bottom - clip_top);
 
     /* Destination position on terminal */
-    renderer->render_x = (uint32_t)clip_left;
-    renderer->render_y = (uint32_t)clip_top;
+    renderer->logical_render_x = (uint32_t)clip_left;
+    renderer->logical_render_y = (uint32_t)clip_top;
 
     return TERMIO_ERR_OK;
 }
@@ -338,7 +338,7 @@ termio_error_t termio_renderer_get_position(
         { \
             uint32_t source_y = renderer->clip_y + y; \
             uint64_t terminal_y = \
-                    ((uint64_t)renderer->render_y + y) * pixel_height + 1; \
+                    ((uint64_t)renderer->logical_render_y + y) * pixel_height + 1; \
             \
             for(uint32_t py = 0; py < pixel_height; py++) \
             { \
@@ -349,7 +349,7 @@ termio_error_t termio_renderer_get_position(
                 { \
                     uint32_t source_x = renderer->clip_x + x; \
                     uint64_t terminal_x = \
-                            ((uint64_t)renderer->render_x + x) * pixel_width + 1; \
+                            ((uint64_t)renderer->logical_render_x + x) * pixel_width + 1; \
                     \
                     const uint8_t *pixel = \
                             data + source_y * stride + source_x * pixel_size; \
@@ -418,9 +418,9 @@ static termio_error_t termio__renderer_render_compact(
     TERMIO__RENDERER_BEGIN(renderer, instance);
 
     /* Calculate the destination range in half-block rows. */
-    first_half_y = (uint64_t)renderer->render_y * pixel_height;
+    first_half_y = (uint64_t)renderer->logical_render_y * pixel_height;
     render_end_half_y =
-            ((uint64_t)renderer->render_y + renderer->clip_h) * pixel_height;
+            ((uint64_t)renderer->logical_render_y + renderer->clip_h) * pixel_height;
 
     first_cell_y = first_half_y / 2;
     last_cell_y = (render_end_half_y - 1) / 2;
@@ -450,7 +450,7 @@ static termio_error_t termio__renderer_render_compact(
         for(uint32_t x = 0; x < renderer->clip_w; x++)
         {
             uint64_t terminal_x =
-                    ((uint64_t)renderer->render_x + x) * pixel_width + 1;
+                    ((uint64_t)renderer->logical_render_x + x) * pixel_width + 1;
 
             bool top_dirty = false;
             bool bottom_dirty = false;

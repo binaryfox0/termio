@@ -2,6 +2,7 @@
 #include <termio/termio.h>
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -13,6 +14,15 @@
 #define CURSOR_BLACK 0
 #define CURSOR_GRAY  128
 #define CURSOR_WHITE 255
+
+typedef struct cursor_state
+{
+    uint32_t x;
+    uint32_t y;
+    uint32_t drawn_x;
+    uint32_t drawn_y;
+    uint8_t background[CURSOR_WIDTH * CURSOR_HEIGHT];
+} cursor_state_t;
 
 static const char cursor_shape[CURSOR_HEIGHT][CURSOR_WIDTH + 1] = {
     "BBG....",
@@ -55,7 +65,6 @@ static void make_test_texture(
             if(((x / 8) + (y / 8)) & 1U)
                 value = 48;
 
-            /* Borders. */
             if(y < 3)
                 value = 192;
             else if(height - y <= 3)
@@ -65,7 +74,6 @@ static void make_test_texture(
             else if(width - x <= 3)
                 value = 176;
 
-            /* Corner markers. */
             if(x < 8 && y < 8)
                 value = 220;
             else if(width - x <= 8 && y < 8)
@@ -75,11 +83,9 @@ static void make_test_texture(
             else if(width - x <= 8 && height - y <= 8)
                 value = 184;
 
-            /* Center cross. */
             if(x == width / 2 || y == height / 2)
                 value = 224;
 
-            /* Fine grid. */
             if((x % 16U == 0U || y % 16U == 0U) &&
                     x >= 8 && y >= 8 &&
                     width - x > 8 && height - y > 8)
@@ -98,7 +104,6 @@ static void cursor_restore(
         const uint32_t cursor_y,
         const uint8_t *background)
 {
-    size_t index = 0;
     uint32_t x = 0;
     uint32_t y = 0;
 
@@ -109,14 +114,12 @@ static void cursor_restore(
 
         for(x = 0; x < CURSOR_WIDTH; x++)
         {
-            if(cursor_shape[y][x] == '.')
+            if(cursor_shape[y][x] == '.' ||
+                    cursor_x >= width || x >= width - cursor_x)
                 continue;
 
-            if(cursor_x >= width || x >= width - cursor_x)
-                continue;
-
-            index = (size_t)(cursor_y + y) * width + cursor_x + x;
-            frame[index] = background[(size_t)y * CURSOR_WIDTH + x];
+            frame[(size_t)(cursor_y + y) * width + cursor_x + x] =
+                background[(size_t)y * CURSOR_WIDTH + x];
         }
     }
 }
@@ -129,8 +132,6 @@ static void cursor_draw(
         const uint32_t cursor_y,
         uint8_t *background)
 {
-    char pixel = '\0';
-    uint8_t *pixel_ptr = NULL;
     uint32_t x = 0;
     uint32_t y = 0;
     size_t index = 0;
@@ -143,40 +144,54 @@ static void cursor_draw(
 
         for(x = 0; x < CURSOR_WIDTH; x++)
         {
-            pixel = cursor_shape[y][x];
+            char pixel = cursor_shape[y][x];
 
-            if(pixel == '.')
-                continue;
-
-            if(cursor_x >= width || x >= width - cursor_x)
+            if(pixel == '.' || cursor_x >= width ||
+                    x >= width - cursor_x)
                 continue;
 
             index = (size_t)(cursor_y + y) * width + cursor_x + x;
             background_index = (size_t)y * CURSOR_WIDTH + x;
 
-            pixel_ptr = &frame[index];
-
-            /* Preserve the original framebuffer pixel. */
-            background[background_index] = *pixel_ptr;
-
-            /* Draw the cursor. */
-            *pixel_ptr = cursor_get_color(pixel);
+            background[background_index] = frame[index];
+            frame[index] = cursor_get_color(pixel);
         }
     }
 }
 
-static void cursor_move(
+static void cursor_update_frame(
         uint8_t *frame,
         const uint32_t width,
         const uint32_t height,
-        uint32_t *cursor_x,
-        uint32_t *cursor_y,
-        uint8_t *background,
+        cursor_state_t *cursor)
+{
+    if(cursor->x == cursor->drawn_x &&
+            cursor->y == cursor->drawn_y)
+        return;
+
+    cursor_restore(
+            frame, width, height,
+            cursor->drawn_x, cursor->drawn_y,
+            cursor->background);
+
+    cursor_draw(
+            frame, width, height,
+            cursor->x, cursor->y,
+            cursor->background);
+
+    cursor->drawn_x = cursor->x;
+    cursor->drawn_y = cursor->y;
+}
+
+static bool cursor_move(
+        cursor_state_t *cursor,
+        const uint32_t width,
+        const uint32_t height,
         const int32_t dx,
         const int32_t dy)
 {
-    uint32_t next_x = *cursor_x;
-    uint32_t next_y = *cursor_y;
+    uint32_t next_x = cursor->x;
+    uint32_t next_y = cursor->y;
 
     if(dx < 0 && next_x > 0)
         next_x--;
@@ -188,23 +203,49 @@ static void cursor_move(
     else if(dy > 0 && next_y < height - 1)
         next_y++;
 
-    if(next_x == *cursor_x && next_y == *cursor_y)
-        return;
+    if(next_x == cursor->x && next_y == cursor->y)
+        return false;
 
-    /* Restore the previous cursor. */
-    cursor_restore(
-            frame, width, height,
-            *cursor_x, *cursor_y,
-            background);
+    cursor->x = next_x;
+    cursor->y = next_y;
+    return true;
+}
 
-    *cursor_x = next_x;
-    *cursor_y = next_y;
+static void cursor_set_position(
+        cursor_state_t *cursor,
+        const uint32_t width,
+        const uint32_t height,
+        const float x,
+        const float y)
+{
+    if(!(x > 0.0f))
+        cursor->x = 0;
+    else if(x >= (float)width)
+        cursor->x = width - 1;
+    else
+        cursor->x = (uint32_t)x;
 
-    /* Draw at the new position. */
-    cursor_draw(
-            frame, width, height,
-            *cursor_x, *cursor_y,
-            background);
+    if(!(y > 0.0f))
+        cursor->y = 0;
+    else if(y >= (float)height)
+        cursor->y = height - 1;
+    else
+        cursor->y = (uint32_t)y;
+}
+
+static termio_error_t cursor_push_motion(
+        const cursor_state_t *cursor,
+        const termio_mod_t modifiers)
+{
+    termio_event_t event = {0};
+
+    event.type = TERMIO_EVENT_MOUSE_MOTION;
+    event.motion.x = (float)cursor->x;
+    event.motion.y = (float)cursor->y;
+    event.motion.button = TERMIO_MOUSE_BUTTON_NONE;
+    event.motion.modifiers = modifiers;
+
+    return termio_push_event(&event);
 }
 
 int main(int argc, char **argv)
@@ -213,17 +254,13 @@ int main(int argc, char **argv)
     termio_error_t err = TERMIO_ERR_OK;
     termio_renderer_t *renderer = NULL;
     termio_event_t event = {0};
+    cursor_state_t cursor = {0};
 
     uint32_t width = 0;
     uint32_t height = 0;
-
-    uint32_t cursor_x = 0;
-    uint32_t cursor_y = 0;
-
     size_t frame_size = 0;
 
     uint8_t *frame = NULL;
-    uint8_t cursor_background[CURSOR_WIDTH * CURSOR_HEIGHT] = {0};
 
     bool running = true;
     int result = 1;
@@ -235,8 +272,10 @@ int main(int argc, char **argv)
     if(err != TERMIO_ERR_OK)
         goto cleanup;
 
+    
     common_args_pre_apply(&args);
 
+    termio_set_mouse_enabled(true);
     err = termio_get_fit_size(&width, &height);
     if(err != TERMIO_ERR_OK || !width || !height)
         goto cleanup;
@@ -245,20 +284,21 @@ int main(int argc, char **argv)
         goto cleanup;
 
     frame_size = (size_t)width * height;
-    frame = calloc(frame_size, sizeof(*frame));
+    frame = malloc(frame_size);
     if(!frame)
         goto cleanup;
 
     make_test_texture(frame, width, height);
 
-    /* Initialize cursor at the center. */
-    cursor_x = width / 2;
-    cursor_y = height / 2;
+    cursor.x = width / 2;
+    cursor.y = height / 2;
+    cursor.drawn_x = cursor.x;
+    cursor.drawn_y = cursor.y;
 
     cursor_draw(
             frame, width, height,
-            cursor_x, cursor_y,
-            cursor_background);
+            cursor.x, cursor.y,
+            cursor.background);
 
     err = termio_renderer_create(
             &renderer,
@@ -319,20 +359,32 @@ int main(int argc, char **argv)
                             break;
                     }
 
-                    if(dx || dy)
+                    if((dx || dy) && cursor_move(
+                            &cursor, width, height, dx, dy))
                     {
-                        cursor_move(
-                                frame,
-                                width,
-                                height,
-                                &cursor_x,
-                                &cursor_y,
-                                cursor_background,
-                                dx,
-                                dy);
+                        err = cursor_push_motion(
+                                &cursor, event.key.modifiers);
+                        if(err != TERMIO_ERR_OK)
+                            goto cleanup;
                     }
                     break;
                 }
+
+                case TERMIO_EVENT_MOUSE_MOTION:
+                    cursor_set_position(
+                            &cursor, width, height,
+                            event.motion.x, event.motion.y);
+                    cursor_update_frame(
+                            frame, width, height, &cursor);
+                    break;
+
+                case TERMIO_EVENT_MOUSE_BUTTON:
+                    cursor_set_position(
+                            &cursor, width, height,
+                            event.button.x, event.button.y);
+                    cursor_update_frame(
+                            frame, width, height, &cursor);
+                    break;
 
                 case TERMIO_EVENT_RESIZE:
                     termio_clear_terminal();

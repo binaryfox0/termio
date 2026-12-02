@@ -33,6 +33,7 @@ termio_error_t termio_renderer_resize(
         const uint32_t height,
         const size_t bytes_per_row);
 
+/* Position is measured in logical framebuffer pixels, independent of render mode. */
 termio_error_t termio_renderer_set_position(
         termio_renderer_t *renderer,
         const int32_t x,
