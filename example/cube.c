@@ -196,7 +196,7 @@ int main(int argc, char **argv)
 
     err = termio_init(NULL);
     if(err != TERMIO_ERR_OK)
-        return 1;
+        goto cleanup;
 
     common_args_pre_apply(&args);
     err = termio_get_fit_size(&width, &height);

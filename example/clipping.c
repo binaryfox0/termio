@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include "common.h"
 
 static void set_pixel(
         uint8_t *frame,
@@ -110,41 +111,28 @@ static void make_test_texture(
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    common_args_t args = {0};
     termio_error_t err = TERMIO_ERR_OK;
-    termio_config_t config = {0};
     termio_renderer_t *renderer = NULL;
     termio_event_t event = {0};
-
     uint32_t width = 0;
     uint32_t height = 0;
     uint8_t *frame = NULL;
-
-    int32_t x = 0;
-    int32_t y = 0;
-
     bool running = true;
-    bool initialized = false;
     int result = 1;
 
-    err = termio_config_init(&config);
+    if(!common_args_parse(argc, argv, NULL, 0, &args))
+        return 1;
+
+    err = termio_init(NULL);
     if(err != TERMIO_ERR_OK)
         goto cleanup;
 
-    config.render_mode = TERMIO_RENDER_MODE_COMPACT;
-    config.pixel_width = 1;
-    config.pixel_height = 1;
-    config.mouse_enabled = false;
-
-    err = termio_init(&config);
-    if(err != TERMIO_ERR_OK)
-        goto cleanup;
-
-    initialized = true;
-
+    common_args_pre_apply(&args);
     err = termio_get_fit_size(&width, &height);
-    if(err != TERMIO_ERR_OK || width < 16 || height < 16)
+    if(err != TERMIO_ERR_OK || !width || !height)
         goto cleanup;
 
     frame = calloc((size_t)width * height, 3);
@@ -162,6 +150,7 @@ int main(void)
             TERMIO_PIXEL_FORMAT_RGB24);
     if(err != TERMIO_ERR_OK)
         goto cleanup;
+    common_args_post_apply(&args, renderer);
 
     result = 0;
 
@@ -176,33 +165,51 @@ int main(void)
                     break;
 
                 case TERMIO_EVENT_KEY:
+                {
+                    bool unhandled = false;
+                    int32_t x = 0;
+                    int32_t y = 0; 
+
+                    err = termio_renderer_get_position(renderer, &x, &y);
+                    if(err != TERMIO_ERR_OK)
+                        goto cleanup;
+                    
                     switch(event.key.key)
                     {
+                        case TERMIO_KEY_UP:
                         case TERMIO_KEY_W: y--; break;
+                        case TERMIO_KEY_LEFT:
                         case TERMIO_KEY_A: x--; break;
+                        case TERMIO_KEY_DOWN:
                         case TERMIO_KEY_S: y++; break;
+                        case TERMIO_KEY_RIGHT:
                         case TERMIO_KEY_D: x++; break;
                         case TERMIO_KEY_ESCAPE:
                             running = false;
                             break;
                         default:
+                            unhandled = true;
                             break;
                     }
+                    if(unhandled)
+                        break;
+
                     termio_clear_terminal();
+                    err = termio_renderer_set_position(renderer, x, y);
+                    if(err != TERMIO_ERR_OK)
+                        goto cleanup;
                     break;
+                }
 
                 case TERMIO_EVENT_RESIZE:
                     termio_clear_terminal();
+                    termio_renderer_invalidate(renderer);
                     break;
 
                 default:
                     break;
             }
         }
-
-        err = termio_renderer_set_position(renderer, x, y);
-        if(err != TERMIO_ERR_OK)
-            goto cleanup;
 
         err = termio_renderer_render(renderer);
         if(err != TERMIO_ERR_OK)
@@ -212,9 +219,7 @@ int main(void)
 cleanup:
     termio_renderer_destroy(&renderer);
     free(frame);
-
-    if(initialized)
-        termio_quit();
+    termio_quit();
 
     return result;
 }

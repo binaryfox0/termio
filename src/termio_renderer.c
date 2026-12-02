@@ -759,6 +759,16 @@ termio_error_t termio_renderer_render(
     return instance->renderer_render_fn(renderer, instance);
 }
 
+termio_error_t termio_renderer_invalidate(
+        termio_renderer_t *renderer)
+{
+    if(!renderer)
+        return TERMIO_ERR_PARAM;
+
+    renderer->last_frame_valid = false;
+    return TERMIO_ERR_OK;
+}
+
 void termio_renderer_destroy(
         termio_renderer_t **renderer)
 {

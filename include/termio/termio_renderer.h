@@ -42,6 +42,9 @@ termio_error_t termio_renderer_get_position(
         int32_t *out_x,
         int32_t *out_y);
 
+termio_error_t termio_renderer_invalidate(
+        termio_renderer_t *renderer);
+
 termio_error_t termio_renderer_render(
         termio_renderer_t *renderer);
 
