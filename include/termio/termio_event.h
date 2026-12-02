@@ -128,7 +128,8 @@ typedef enum termio_event_type
     TERMIO_EVENT_KEY,
     TERMIO_EVENT_MOUSE_MOTION,
     TERMIO_EVENT_MOUSE_BUTTON,
-    TERMIO_EVENT_RESIZE
+    TERMIO_EVENT_RESIZE,
+    TERMIO_EVENT_CUSTOM
 } termio_event_type_t;
 
 typedef struct termio_keyboard_event
@@ -160,6 +161,11 @@ typedef struct termio_resize_event
     uint32_t rows;
 } termio_resize_event_t;
 
+typedef struct termio_custom_event
+{
+    void *userdata;
+} termio_custom_event_t;
+
 typedef struct termio_event
 {
     termio_event_type_t type;
@@ -169,10 +175,14 @@ typedef struct termio_event
         termio_mouse_motion_event_t motion;
         termio_mouse_button_event_t button;
         termio_resize_event_t resize;
+        termio_custom_event_t custom;
     };
 } termio_event_t;
 
 termio_error_t termio_event_poll(
         termio_event_t *out_event);
+
+termio_error_t termio_push_event(
+        const termio_event_t *event);
 
 #endif /* TERMIO_EVENT_H */

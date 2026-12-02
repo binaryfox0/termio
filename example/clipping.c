@@ -1,8 +1,8 @@
+
 #include <termio/termio.h>
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 
 static void set_pixel(
@@ -14,12 +14,11 @@ static void set_pixel(
         const uint8_t g,
         const uint8_t b)
 {
-    uint8_t *pixel = frame + ((size_t)y * width + x) * 4;
+    uint8_t *pixel = frame + ((size_t)y * width + x) * 3;
 
-    pixel[0] = b;
+    pixel[0] = r;
     pixel[1] = g;
-    pixel[2] = r;
-    pixel[3] = 255;
+    pixel[2] = b;
 }
 
 static void make_test_texture(
@@ -148,7 +147,7 @@ int main(void)
     if(err != TERMIO_ERR_OK || width < 16 || height < 16)
         goto cleanup;
 
-    frame = calloc((size_t)width * height, 4);
+    frame = calloc((size_t)width * height, 3);
     if(!frame)
         goto cleanup;
 
@@ -159,8 +158,8 @@ int main(void)
             frame,
             width,
             height,
-            (size_t)width * 4,
-            TERMIO_PIXEL_FORMAT_BGRA32);
+            (size_t)width * 3,
+            TERMIO_PIXEL_FORMAT_RGB24);
     if(err != TERMIO_ERR_OK)
         goto cleanup;
 

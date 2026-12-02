@@ -7,11 +7,7 @@
 
 #define TERMIO__EVENT_QUEUE_INITIAL_CAPACITY 16
 
-/* ========================================================================= */
-/* MARK: Queue management                                                    */
-/* ========================================================================= */
-
-static bool termio__event_queue_reserve(
+static termio_error_t termio__event_queue_reserve(
         termio__event_queue_t *queue,
         const size_t capacity)
 {
@@ -20,7 +16,7 @@ static bool termio__event_queue_reserve(
     termio_event_t *events = NULL;
 
     if(capacity <= queue->capacity)
-        return true;
+        return TERMIO_ERR_OK;
 
     new_capacity = queue->capacity ?
             queue->capacity : TERMIO__EVENT_QUEUE_INITIAL_CAPACITY;
@@ -37,11 +33,11 @@ static bool termio__event_queue_reserve(
     }
 
     if(new_capacity > SIZE_MAX / sizeof(*events))
-        return false;
+        return TERMIO_ERR_AGAIN;
 
     events = termio__malloc(new_capacity * sizeof(*events));
     if(!events)
-        return false;
+        return TERMIO_ERR_NO_MEM;
 
     /* Preserve FIFO ordering when growing the circular buffer. */
     index = queue->head;
@@ -56,42 +52,31 @@ static bool termio__event_queue_reserve(
     queue->events = events;
     queue->capacity = new_capacity;
     queue->head = 0;
-
-    return true;
+    return TERMIO_ERR_OK;
 }
 
-bool termio__event_queue_create(termio__event_queue_t *queue)
+termio_error_t termio__event_queue_create(
+        termio__event_queue_t *out_queue)
 {
-    if(!queue)
-        return false;
+    if(!out_queue)
+        return TERMIO_ERR_PARAM;
 
-    memset(queue, 0, sizeof(*queue));
-    return true;
+    *out_queue = (termio__event_queue_t){0};
+    return TERMIO_ERR_OK;
 }
 
-void termio__event_queue_destroy(termio__event_queue_t *queue)
-{
-    if(!queue)
-        return;
-
-    termio__free(queue->events);
-    memset(queue, 0, sizeof(*queue));
-}
-
-/* ========================================================================= */
-/* MARK: Queue operations                                                    */
-/* ========================================================================= */
-
-bool termio__event_queue_push(
+termio_error_t termio__event_queue_push(
         termio__event_queue_t *queue,
         const termio_event_t *event)
 {
+    termio_error_t err = TERMIO_ERR_OK;
     size_t tail = 0;
-
     if(!queue || !event || queue->count == SIZE_MAX)
-        return false;
-    if(!termio__event_queue_reserve(queue, queue->count + 1))
-        return false;
+        return TERMIO_ERR_PARAM;
+
+    err = termio__event_queue_reserve(queue, queue->count + 1);
+    if(err != TERMIO_ERR_OK)
+        return err;
 
     tail = queue->count >= queue->capacity - queue->head ?
             queue->count - (queue->capacity - queue->head) :
@@ -99,24 +84,32 @@ bool termio__event_queue_push(
 
     queue->events[tail] = *event;
     queue->count++;
-
-    return true;
+    return TERMIO_ERR_OK;
 }
 
-bool termio__event_queue_pop(
+termio_error_t termio__event_queue_pop(
         termio__event_queue_t *queue,
-        termio_event_t *event)
+        termio_event_t *out_event)
 {
-    if(!queue || !event || !queue->count)
-        return false;
+    if(!queue || !out_event || !queue->count)
+        return TERMIO_ERR_PARAM;
 
-    *event = queue->events[queue->head];
-
+    *out_event = queue->events[queue->head];
     if(++queue->head == queue->capacity)
         queue->head = 0;
 
     if(--queue->count == 0)
         queue->head = 0;
 
-    return true;
+    return TERMIO_ERR_OK;
+}
+
+void termio__event_queue_destroy(
+        termio__event_queue_t *queue)
+{
+    if(!queue)
+        return;
+
+    termio__free(queue->events);
+    *queue = (termio__event_queue_t){0};
 }

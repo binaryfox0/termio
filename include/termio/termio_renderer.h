@@ -9,6 +9,7 @@ typedef struct termio_renderer termio_renderer_t;
 
 typedef enum
 {
+    TERMIO_PIXEL_FORMAT_RGB24,
     TERMIO_PIXEL_FORMAT_BGRA32,
     TERMIO_PIXEL_FORMAT_COUNT
 } termio_pixel_format_t;

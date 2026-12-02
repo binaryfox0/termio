@@ -12,7 +12,7 @@ typedef enum
     TERMIO_ERR_AGAIN,
     TERMIO_ERR_NO_TTY,
     TERMIO_ERR_SIGNAL,
-    TERMIO_ERR_TERMINAL
+    TERMIO_ERR_TERMINAL,
 } termio_error_t;
 
 #endif /* TERMIO_ERROR_H */

@@ -7,16 +7,14 @@
 #include "termio_alloc_priv.h"
 #include "termio_utils.h"
 
-static size_t termio__texture_pixel_size(
+size_t termio__pixel_get_size(
         const termio_pixel_format_t pixel_format)
 {
     switch(pixel_format)
     {
-        case TERMIO_PIXEL_FORMAT_BGRA32:
-            return sizeof(uint8_t) * 4;
-
-        default:
-            return 0;
+        case TERMIO_PIXEL_FORMAT_RGB24: return sizeof(uint8_t) * 3;
+        case TERMIO_PIXEL_FORMAT_BGRA32: return sizeof(uint8_t) * 4;
+        default: return 0;
     }
 }
 
@@ -37,10 +35,8 @@ static bool termio__texture_get_size(
     if((size_t)height > SIZE_MAX / stride)
         return false;
 
-    if(out_stride)
-        *out_stride = stride;
-    if(out_size)
-        *out_size = stride * (size_t)height;
+    if(out_stride) *out_stride = stride;
+    if(out_size)   *out_size = stride * (size_t)height;
     return true;
 }
 
@@ -59,7 +55,8 @@ termio_error_t termio__texture_create(
         return TERMIO_ERR_PARAM;
 
     if(!termio__texture_get_size(width, height,
-            termio__texture_pixel_size(pixel_format), &stride, &texture_size))
+            termio__pixel_get_size(pixel_format), 
+            &stride, &texture_size))
         return TERMIO_ERR_PARAM;
 
     texture = termio__calloc(1, sizeof(*texture));
@@ -96,7 +93,7 @@ termio_error_t termio__texture_create_view(
     if(!out_texture || !data ||
             !TERMIO__ENUM_IN_RANGE(PIXEL_FORMAT, pixel_format) ||
             !termio__texture_get_size(width, height,
-                termio__texture_pixel_size(pixel_format), &min_stride, NULL) ||
+                termio__pixel_get_size(pixel_format), &min_stride, NULL) ||
             stride < min_stride || (size_t)height > SIZE_MAX / stride)
         return TERMIO_ERR_PARAM;
 
@@ -127,7 +124,8 @@ termio_error_t termio__texture_resize(
         return TERMIO_ERR_PARAM;
 
     if(!termio__texture_get_size(width, height,
-            termio__texture_pixel_size(texture->pixel_format), &stride, &size))
+            termio__pixel_get_size(texture->pixel_format), 
+            &stride, &size))
         return TERMIO_ERR_PARAM;
 
     data = termio__realloc(texture->data, size);
@@ -153,7 +151,7 @@ termio_error_t termio__texture_validate_view(
 
     if(!texture || !texture->read_only || !data || stride == 0 ||
             !termio__texture_get_size(width, height,
-                termio__texture_pixel_size(texture->pixel_format),
+                termio__pixel_get_size(texture->pixel_format),
                 &min_stride, NULL) || stride < min_stride ||
             (size_t)height > SIZE_MAX / stride)
         return TERMIO_ERR_PARAM;

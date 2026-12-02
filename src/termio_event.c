@@ -1,4 +1,3 @@
-
 #include <termio/termio_event.h>
 
 #include <stdbool.h>
@@ -639,6 +638,20 @@ termio_error_t termio_event_poll(termio_event_t *out_event)
         return TERMIO_ERR_OK;
 
     return TERMIO_ERR_AGAIN;
+}
+
+termio_error_t termio_push_event(
+        const termio_event_t *event)
+{
+    termio__instance_t *instance = NULL;
+    if(!event)
+        return TERMIO_ERR_PARAM;
+
+    instance = termio__get_instance();
+    if(!instance)
+        return TERMIO_ERR_UNINITIALIZED;
+
+    return termio__event_queue_push(&instance->event_queue, event);
 }
 
 void termio__quit_handle(int signum)

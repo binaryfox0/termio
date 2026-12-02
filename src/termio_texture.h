@@ -1,5 +1,5 @@
-#ifndef TERMIO__TEXTURE_H
-#define TERMIO__TEXTURE_H
+#ifndef TERMIO_TEXTURE_H
+#define TERMIO_TEXTURE_H
 
 #include <stdint.h>
 #include <stddef.h>
@@ -15,6 +15,9 @@ typedef struct termio__texture
     termio_pixel_format_t pixel_format;
     bool read_only;
 } termio__texture_t;
+
+size_t termio__pixel_get_size(
+        const termio_pixel_format_t pixel_format);
 
 termio_error_t termio__texture_create(
         termio__texture_t **out_texture,
@@ -52,4 +55,4 @@ termio_error_t termio__texture_set_view(
 void termio__texture_destroy(
         termio__texture_t **texture);
 
-#endif /* TERMIO__TEXTURE_H */
+#endif /* TERMIO_TEXTURE_H */

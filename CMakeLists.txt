@@ -65,6 +65,7 @@ add_library(termio STATIC
     src/termio_alloc.c
     src/termio_config.c
     src/termio_init.c
+    src/termio_event_queue.c
     src/termio_event.c
     src/termio_terminal.c
     src/termio_texture.c
