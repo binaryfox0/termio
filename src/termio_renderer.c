@@ -75,6 +75,12 @@ static TERMIO__INLINE termio__rgb_t termio__get_pixel(
             rgb.b = pixel[0];
             break;
 
+        case TERMIO_PIXEL_FORMAT_GRAY8:
+            rgb.r = pixel[0];
+            rgb.g = pixel[0];
+            rgb.b = pixel[0];
+            break;
+
         default:
             break;
     }
@@ -312,7 +318,7 @@ termio_error_t termio_renderer_get_position(
     } while(0)
 
 #define TERMIO__RENDERER_DIRTY(renderer, pixel, last_pixel) \
-    (!(renderer)->last_frame_valid || memcmp((pixel), (last_pixel), 3) != 0)
+    (!(renderer)->last_frame_valid || memcmp((pixel), (last_pixel), pixel_size) != 0)
 
 #define TERMIO__RENDERER_END(renderer) \
     do { \

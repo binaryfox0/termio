@@ -12,6 +12,7 @@ size_t termio__pixel_get_size(
 {
     switch(pixel_format)
     {
+        case TERMIO_PIXEL_FORMAT_GRAY8: return sizeof(uint8_t) * 1;
         case TERMIO_PIXEL_FORMAT_RGB24: return sizeof(uint8_t) * 3;
         case TERMIO_PIXEL_FORMAT_BGRA32: return sizeof(uint8_t) * 4;
         default: return 0;
@@ -46,6 +47,7 @@ termio_error_t termio__texture_create(
         const uint32_t height,
         const termio_pixel_format_t pixel_format)
 {
+    size_t pixel_size = 0;
     termio__texture_t *texture = NULL;
     size_t texture_size = 0;
     size_t stride = 0;
@@ -54,8 +56,12 @@ termio_error_t termio__texture_create(
             !TERMIO__ENUM_IN_RANGE(PIXEL_FORMAT, pixel_format))
         return TERMIO_ERR_PARAM;
 
+    pixel_size = termio__pixel_get_size(pixel_format);
+    if(pixel_size == 0)
+        return TERMIO_ERR_UNHANDLED;
+
     if(!termio__texture_get_size(width, height,
-            termio__pixel_get_size(pixel_format), 
+            pixel_size, 
             &stride, &texture_size))
         return TERMIO_ERR_PARAM;
 

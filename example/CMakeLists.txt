@@ -114,3 +114,7 @@ target_add_asan(input)
 add_executable(clipping clipping.c common.c)
 target_link_libraries(clipping PRIVATE termio aparse)
 target_add_asan(clipping)
+
+add_executable(cursor cursor.c common.c)
+target_link_libraries(cursor PRIVATE termio aparse)
+target_add_asan(cursor)
