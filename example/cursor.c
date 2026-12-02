@@ -20,14 +20,14 @@ static const char cursor_shape[CURSOR_HEIGHT][CURSOR_WIDTH + 1] = {
     "BWWBG..",
     "BWWWBG.",
     "BWWWWBG",
-    "BWWWW.B",
+    "BWWWWGB",
     "BWWWBBB",
-    "B.BWWBG",
-    "BBB.WB.",
+    "BGBWWBG",
+    "BBBGWB.",
     "..GBBG."
 };
 
-static uint8_t cursor__get_color(const char pixel)
+static uint8_t cursor_get_color(const char pixel)
 {
     switch(pixel)
     {
@@ -90,7 +90,7 @@ static void make_test_texture(
     }
 }
 
-static void cursor__restore(
+static void cursor_restore(
         uint8_t *frame,
         const uint32_t width,
         const uint32_t height,
@@ -121,7 +121,7 @@ static void cursor__restore(
     }
 }
 
-static void cursor__draw(
+static void cursor_draw(
         uint8_t *frame,
         const uint32_t width,
         const uint32_t height,
@@ -160,12 +160,12 @@ static void cursor__draw(
             background[background_index] = *pixel_ptr;
 
             /* Draw the cursor. */
-            *pixel_ptr = cursor__get_color(pixel);
+            *pixel_ptr = cursor_get_color(pixel);
         }
     }
 }
 
-static void cursor__move(
+static void cursor_move(
         uint8_t *frame,
         const uint32_t width,
         const uint32_t height,
@@ -192,7 +192,7 @@ static void cursor__move(
         return;
 
     /* Restore the previous cursor. */
-    cursor__restore(
+    cursor_restore(
             frame, width, height,
             *cursor_x, *cursor_y,
             background);
@@ -201,7 +201,7 @@ static void cursor__move(
     *cursor_y = next_y;
 
     /* Draw at the new position. */
-    cursor__draw(
+    cursor_draw(
             frame, width, height,
             *cursor_x, *cursor_y,
             background);
@@ -255,7 +255,7 @@ int main(int argc, char **argv)
     cursor_x = width / 2;
     cursor_y = height / 2;
 
-    cursor__draw(
+    cursor_draw(
             frame, width, height,
             cursor_x, cursor_y,
             cursor_background);
@@ -321,7 +321,7 @@ int main(int argc, char **argv)
 
                     if(dx || dy)
                     {
-                        cursor__move(
+                        cursor_move(
                                 frame,
                                 width,
                                 height,
