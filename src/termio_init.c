@@ -192,8 +192,8 @@ termio_error_t termio__set_mouse_enabled(
     {
         if(!instance->any_mouse_event)
         {
-            /* Enable button-event mouse reporting. */
-            err = termio__write("\x1b[?1003h");
+            /* Keep touch taps active and enable any-event motion reporting. */
+            err = termio__write("\x1b[?1002;1003h");
             if(err != TERMIO_ERR_OK)
                 goto done;
 
@@ -208,7 +208,7 @@ termio_error_t termio__set_mouse_enabled(
             if(err != TERMIO_ERR_OK)
             {
                 if(enabled_mouse_event &&
-                   termio__write("\x1b[?1003l") == TERMIO_ERR_OK)
+                   termio__write("\x1b[?1002;1003l") == TERMIO_ERR_OK)
                     instance->any_mouse_event = false;
 
                 goto done;
@@ -221,8 +221,8 @@ termio_error_t termio__set_mouse_enabled(
     {
         if(instance->any_mouse_event)
         {
-            /* Disable button-event mouse reporting. */
-            err = termio__write("\x1b[?1003l");
+            /* Disable button-event and any-event mouse reporting. */
+            err = termio__write("\x1b[?1002;1003l");
             if(err != TERMIO_ERR_OK)
                 goto done;
 
@@ -253,8 +253,8 @@ static void termio__cleanup(termio__instance_t *instance)
 {
     if(instance->any_mouse_event)
     {
-        /* Disable button-event mouse reporting. */
-        termio__write("\x1b[?1003l");
+        /* Disable button-event and any-event mouse reporting. */
+        termio__write("\x1b[?1002;1003l");
         instance->any_mouse_event = false;
     }
 
